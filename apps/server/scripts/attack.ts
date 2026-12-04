@@ -11,8 +11,11 @@
 //   node scripts/attack.ts remove-forged           remove that event
 //   node scripts/attack.ts edit-audit              turn the newest refused login in the audit log into a successful one
 //   node scripts/attack.ts restore-audit           put the entry back
+//   node scripts/attack.ts add-member <username>   add an account to the stored roster of the newest group
+//   node scripts/attack.ts remove-member           put the roster back
 
-import { eventHash, fromB64u, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
+import { eventHash, fromB64u, membersOf, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
+import type { Roster } from '@cq/protocol';
 
 import { accountById, accountByUsername, databaseKey, masterKey, openDatabase } from '../src/db.ts';
 import type { Db, EventRow } from '../src/db.ts';
@@ -157,6 +160,38 @@ const commands: Record<string, () => void | Promise<void>> = {
     db.prepare('UPDATE audit_entry SET outcome = ? WHERE id = ?').run(outcome, Number(id));
     drop('attack.audit');
     console.log(`Entry ${id} of the audit log is as the server wrote it again.`);
+  },
+
+  'add-member': () => {
+    // The attacker wants an account in a group, to receive the next task that is handed over to it. The roster is
+    // written as the leader would write it, with the next version and the members in order. Only the signature
+    // stays as it was: making one takes the signing key of the leader, which is not on the server.
+    const added = account(db, argument);
+    if (note('attack.roster')) throw new Error('A roster is already changed. Run remove-member first.');
+    const group = db.prepare('SELECT id, roster FROM "group" ORDER BY rowid DESC LIMIT 1').get() as { id: string; roster: string } | undefined;
+    if (!group) throw new Error('The database holds no group yet.');
+    const roster = JSON.parse(group.roster) as Roster;
+    if (membersOf(roster).includes(added.id)) throw new Error(`${added.username} is already a member of the group "${roster.name}".`);
+    keep('attack.roster', `${added.id}:${group.roster}`);
+    const members = [...roster.members, [added.id, 'member'] as [string, 'member']].sort(([a], [b]) => (a < b ? -1 : 1));
+    const forged: Roster = { ...roster, version: roster.version + 1, members };
+    db.prepare('UPDATE "group" SET version = ?, roster = ? WHERE id = ?').run(forged.version, JSON.stringify(forged), group.id);
+    db.prepare('INSERT INTO group_member (group_id, account_id, role) VALUES (?, ?, ?)').run(group.id, added.id, 'member');
+    console.log(`${added.username} is now a member of the group "${roster.name}" in the database, in version ${forged.version} of its roster.`);
+    console.log('A client checks the signature of every roster it receives. This one is not signed by the leader of the group, and the client refuses it.');
+  },
+
+  'remove-member': () => {
+    const saved = note('attack.roster');
+    if (!saved) throw new Error('No roster was changed.');
+    // An account id holds no colon, so the first one ends it. The rest is the roster as the leader signed it.
+    const addedId = saved.slice(0, saved.indexOf(':'));
+    const signed = saved.slice(addedId.length + 1);
+    const roster = JSON.parse(signed) as Roster;
+    db.prepare('UPDATE "group" SET version = ?, roster = ? WHERE id = ?').run(roster.version, signed, roster.groupId);
+    db.prepare('DELETE FROM group_member WHERE group_id = ? AND account_id = ?').run(roster.groupId, addedId);
+    drop('attack.roster');
+    console.log(`The roster of the group "${roster.name}" is as its leader signed it again.`);
   },
 };
 

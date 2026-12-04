@@ -42,6 +42,21 @@ const SCHEMA = `
     expires_at INTEGER NOT NULL
   ) STRICT;
 
+  CREATE TABLE IF NOT EXISTS "group" (
+    id TEXT PRIMARY KEY,
+    leader_id TEXT NOT NULL REFERENCES account (id),
+    version INTEGER NOT NULL,
+    roster TEXT NOT NULL,
+    roster_sig BLOB NOT NULL
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS group_member (
+    group_id TEXT NOT NULL REFERENCES "group" (id),
+    account_id TEXT NOT NULL REFERENCES account (id),
+    role TEXT NOT NULL CHECK (role IN ('leader', 'member')),
+    PRIMARY KEY (group_id, account_id)
+  ) STRICT;
+
   CREATE TABLE IF NOT EXISTS task (
     id TEXT PRIMARY KEY,
     creator_id TEXT NOT NULL REFERENCES account (id),
@@ -315,6 +330,65 @@ export function changesFor(db: Db, accountId: string, cursor: number): SyncedRow
 
 export function accountsByIds(db: Db, ids: string[]): AccountRow[] {
   return ids.map((id) => accountById(db, id)).filter((row) => row !== undefined);
+}
+
+// Groups. "group" is a reserved word of SQL, so the name of the table is quoted in every statement.
+
+export type GroupRow = {
+  id: string;
+  leader_id: string;
+  version: number;
+  /** The roster as JSON text, with every value as the leader signed it. */
+  roster: string;
+  roster_sig: Buffer;
+};
+
+export type GroupMember = { account_id: string; role: 'leader' | 'member' };
+
+/** Makes the member rows of a group say what its roster says. It runs inside the transaction that stores the roster. */
+function copyMembers(db: Db, groupId: string, members: GroupMember[]): void {
+  db.prepare('DELETE FROM group_member WHERE group_id = ?').run(groupId);
+  for (const member of members) {
+    db.prepare('INSERT INTO group_member (group_id, account_id, role) VALUES (?, ?, ?)').run(groupId, member.account_id, member.role);
+  }
+}
+
+/** Stores a new group, with the first version of its roster and its member rows. Returns false when a group with this id exists. */
+export function insertGroup(db: Db, group: GroupRow, members: GroupMember[]): boolean {
+  return db.transaction((): boolean => {
+    const result = db
+      .prepare('INSERT OR IGNORE INTO "group" (id, leader_id, version, roster, roster_sig) VALUES (@id, @leader_id, @version, @roster, @roster_sig)')
+      .run(group);
+    if (result.changes === 0) return false;
+    copyMembers(db, group.id, members);
+    return true;
+  })();
+}
+
+/**
+ * Stores the next version of the roster of a group and replaces its member rows, in one transaction.
+ * Returns false, and stores nothing, unless the version is the stored one plus 1. The statement that writes
+ * is also the one that compares, so of two rosters sent at the same moment for one version, one is stored.
+ * The leader of a group does not change, so it is not written again.
+ */
+export function replaceRoster(db: Db, group: GroupRow, members: GroupMember[]): boolean {
+  return db.transaction((): boolean => {
+    const result = db
+      .prepare('UPDATE "group" SET version = @version, roster = @roster, roster_sig = @roster_sig WHERE id = @id AND version = @version - 1')
+      .run(group);
+    if (result.changes === 0) return false;
+    copyMembers(db, group.id, members);
+    return true;
+  })();
+}
+
+export function groupById(db: Db, id: string): GroupRow | undefined {
+  return db.prepare('SELECT * FROM "group" WHERE id = ?').get(id) as GroupRow | undefined;
+}
+
+/** Every group, in the order in which they were created. */
+export function allGroups(db: Db): GroupRow[] {
+  return db.prepare('SELECT * FROM "group" ORDER BY rowid').all() as GroupRow[];
 }
 
 // The audit log. Its entries form a chain, which audit.ts builds and verifies.

@@ -15,11 +15,12 @@ import {
   randomBytes,
   sealEvent,
   signLogin,
+  signRoster,
   toB64u,
   wrapInfo,
   wrapKey,
 } from '@cq/protocol';
-import type { KeyPair } from '@cq/protocol';
+import type { KeyPair, Role, SignedRoster } from '@cq/protocol';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApp } from '../src/app.ts';
@@ -90,6 +91,17 @@ export async function handOverRequest(
   );
   const wrap = toB64u(await wrapKey(to.box.publicKey, task.taskKey, wrapInfo(task.taskId, to.id)));
   return { event, grants: [{ account: to.id, wrap }] };
+}
+
+/**
+ * A roster as the device of the leader makes it: the leader, the other members by their ids, and the signature of the device.
+ * A new group draws its salt. A next version is given the salt of the roster before it.
+ */
+export function signedRoster(leader: Device, others: string[], version = 1, salt = toB64u(randomBytes(16))): SignedRoster {
+  return signRoster(
+    { salt, version, leader: leader.id, name: 'QA team', members: [[leader.id, 'leader'], ...others.map((id): [string, Role] => [id, 'member'])] },
+    leader.signing.secretKey,
+  );
 }
 
 /** The two requests of a login. Returns the answer of the second. */

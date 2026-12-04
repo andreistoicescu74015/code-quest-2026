@@ -19,6 +19,7 @@ import { ApiError } from './errors.ts';
 import { Hub } from './realtime.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { authRoutes } from './routes/auth.ts';
+import { groupRoutes } from './routes/groups.ts';
 import { taskRoutes } from './routes/tasks.ts';
 
 /** The browser client is served by the Expo development server on the laptop. */
@@ -64,7 +65,8 @@ export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean
     hsts: false,
     contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
   });
-  await app.register(cors, { origin: WEB_ORIGINS });
+  // The plugin lets a browser send GET, HEAD and POST unless it is told more. A roster is replaced with a PUT.
+  await app.register(cors, { origin: WEB_ORIGINS, methods: ['GET', 'HEAD', 'POST', 'PUT'] });
   await app.register(websocket, { options: { maxPayload: SOCKET_MESSAGE_LIMIT } });
   await app.register(swagger, {
     openapi: { info: { title: 'Code Quest 2026 API', version: '0.1.0' } },
@@ -95,6 +97,7 @@ export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean
   const hub = new Hub();
   authRoutes(app, db, new Challenges());
   accountRoutes(app, db);
+  groupRoutes(app, db);
   taskRoutes(app, db, hub);
 
   // The real-time channel. A socket presents its session in its first message and from then on
