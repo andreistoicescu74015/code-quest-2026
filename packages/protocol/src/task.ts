@@ -12,7 +12,7 @@ import type { Body, CompleteBody, Envelope, HandoverBody, Roster } from './schem
 export const MOST_DELEGATIONS = 3;
 
 /** Why the history of a task stopped being trusted. */
-export type Damage = 'wrong_task' | 'wrong_position' | 'broken_chain' | 'unknown_author' | 'bad_signature' | 'unreadable' | 'conflict';
+export type Damage = 'wrong_task' | 'wrong_position' | 'broken_chain' | 'unknown_author' | 'bad_signature' | 'unreadable' | 'unknown_leader' | 'conflict';
 
 /** Why an intact event was left out of the state. */
 export type Rejection =
@@ -233,6 +233,10 @@ export function readTask(
         reason = 'unreadable';
       }
     }
+    // A roster is judged with the signing key of its leader. Without that key the hand-over cannot be judged at all,
+    // which is not the same as breaking a rule: reading stops before it, as it does for an author whose key is not known.
+    // A rejection would stay in the state for good, while a reading from the first event with the key recovers from this.
+    if (body?.type === 'handover' && body.target.kind === 'group' && !signPubOf(body.target.roster.roster.leader)) reason = 'unknown_leader';
     if (reason || !body) {
       view.damage = { seq: position, reason: reason ?? 'unreadable' };
       break;

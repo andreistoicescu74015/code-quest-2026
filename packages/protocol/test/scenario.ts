@@ -32,5 +32,5 @@ export function scenario() {
   const readWith = (previous: TaskView, sent: Envelope[]): TaskView => readTask(taskId, sent, taskKey, (id) => keys.get(id), previous);
 
   append(people.x, [people.x.id], { type: 'create', title: 'The quarterly report', description: '', deadline: 1_796_500_000_000 });
-  return { ...people, events, append, handOver, complete, read, readOn, readWith };
+  return { ...people, keys, events, append, handOver, complete, read, readOn, readWith };
 }

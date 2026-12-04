@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { randomBytes, recipientsInGroup, signRoster, toB64u } from '../src/index.ts';
+import { eventHash, randomBytes, recipientsInGroup, signRoster, toB64u } from '../src/index.ts';
 import type { SignedRoster } from '../src/index.ts';
 import { scenario } from './scenario.ts';
 import type { Person } from './scenario.ts';
@@ -121,4 +121,29 @@ test('a hand-over to a group is one of the 3 delegations, and the fourth is reje
   assert.equal(view.delegationsUsed, 3);
   assert.equal(view.history[5].rejected, 'limit_reached');
   assert.equal(view.participants.includes(s.stranger.id), false);
+});
+
+test('a hand-over to a group whose leader has no verified key is not judged: reading stops before it', () => {
+  const s = scenario();
+  const group = groupOf(s.t, s.z);
+  toGroup(s, s.x, group);
+  // The leader T takes no other part in the task: the member Z completes it.
+  s.complete(s.z, 'Done.');
+  const valid = s.read();
+  assert.deepEqual(valid.history.map((item) => item.rejected), [null, null, null]);
+
+  // The device holds no verified key bundle for the leader: a server left it out, or sent one that does not verify.
+  s.keys.delete(s.t.id);
+  const held = s.read();
+  assert.deepEqual(held.damage, { seq: 1, reason: 'unknown_leader' });
+  assert.deepEqual(held.head, { seq: 0, hash: eventHash(s.events[0]) });
+  // Nothing is said about the hand-over or about what follows it: no rejection is recorded against their authors.
+  assert.deepEqual(held.history.map((item) => item.rejected), [null]);
+  assert.deepEqual(held.handovers, []);
+
+  // With the key, the same events read from the first one give the state every other device computes.
+  s.keys.set(s.t.id, s.t.signPub);
+  assert.deepEqual(s.read(), valid);
+  // Reading on from the held state adds nothing, as after any damage: only a reading from the first event recovers.
+  assert.deepEqual(s.readWith(held, s.events), held);
 });
