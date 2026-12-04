@@ -4,6 +4,16 @@ My solo entry in the Software Development section of Code Quest 2026, a 12-hour 
 
 The brief asks for an application that lets a company hand out tasks to people and AI agents and keep track of them: a mobile client, a web backend and end-to-end encryption of task data.
 
+## What is in this repository
+
+| Folder | Part |
+|--------|------|
+| `apps/mobile` | The client, built with Expo. It runs in Expo Go on an Android phone and in a browser |
+| `apps/server` | The server, built with Fastify on Node. It stores and forwards encrypted tasks |
+| `packages/protocol` | What the client and the server have to agree on: the cryptography and its self-test |
+
+The repository is one npm workspace: `npm install` at the root installs every part, and `npm test` runs the tests. [Running locally](https://github.com/andreistoicescu74015/code-quest-2026/wiki/Running-locally) has the steps to start the server and the client.
+
 ## Documentation
 
 The documentation is in the [wiki](https://github.com/andreistoicescu74015/code-quest-2026/wiki). Start with [Requirements](https://github.com/andreistoicescu74015/code-quest-2026/wiki/Requirements), which lists what the brief asks for and how each item is scored. A page changes in the same step as the code it describes.
