@@ -105,7 +105,13 @@ export const CreateBody = z.strictObject({
   deadline: Timestamp,
 });
 
-export const Body = z.discriminatedUnion('type', [CreateBody]);
+/** A hand-over names its target. The accounts that receive the key are in the signed envelope. */
+export const HandoverBody = z.strictObject({
+  type: z.literal('handover'),
+  target: z.strictObject({ kind: z.literal('account'), id: AccountId }),
+});
+
+export const Body = z.discriminatedUnion('type', [CreateBody, HandoverBody]);
 
 export type Kind = z.infer<typeof Kind>;
 export type KeyBundle = z.infer<typeof KeyBundle>;
@@ -124,4 +130,5 @@ export type StoredEvent = z.infer<typeof StoredEvent>;
 export type SyncedTask = z.infer<typeof SyncedTask>;
 export type SyncResponse = z.infer<typeof SyncResponse>;
 export type CreateBody = z.infer<typeof CreateBody>;
+export type HandoverBody = z.infer<typeof HandoverBody>;
 export type Body = z.infer<typeof Body>;

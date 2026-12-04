@@ -5,13 +5,22 @@
 // intact event asked for something the rules of a task forbid: it is left out and reading goes on.
 
 import { eventHash, isEnvelopeSigned, NO_PREVIOUS_EVENT, openEvent } from './event.ts';
-import type { Body, Envelope } from './schemas.ts';
+import type { Body, Envelope, HandoverBody } from './schemas.ts';
+
+/** A task can be delegated this many times in total, across all the branches of its chain. */
+export const MOST_DELEGATIONS = 3;
 
 /** Why the history of a task stopped being trusted. */
 export type Damage = 'wrong_task' | 'wrong_position' | 'broken_chain' | 'unknown_author' | 'bad_signature' | 'unreadable';
 
 /** Why an intact event was left out of the state. */
-export type Rejection = 'not_the_first_event' | 'wrong_recipients';
+export type Rejection =
+  | 'not_the_first_event'
+  | 'wrong_recipients'
+  | 'not_a_participant'
+  | 'no_recipients'
+  | 'already_participant'
+  | 'limit_reached';
 
 export type HistoryItem = {
   seq: number;
@@ -23,6 +32,20 @@ export type HistoryItem = {
   rejected: Rejection | null;
 };
 
+/** One hand-over of the task: an edge of its chain. */
+export type Handover = {
+  seq: number;
+  from: string;
+  target: HandoverBody['target'];
+  /** The accounts that received the key of the task with this hand-over. */
+  recipients: string[];
+  at: number;
+  /** The first valid hand-over is the assignment, made by the creator. Every other one is a delegation. */
+  kind: 'assignment' | 'delegation';
+  /** A rejected hand-over is kept, because its recipients received the key all the same. */
+  rejected: Rejection | null;
+};
+
 export type TaskView = {
   taskId: string;
   title: string;
@@ -30,8 +53,14 @@ export type TaskView = {
   deadline: number;
   creator: string;
   createdAt: number;
-  status: 'created';
+  status: 'created' | 'assigned';
+  /** The creator and every account that received the task through a valid hand-over. */
   participants: string[];
+  /** The participants who have the task now: they received it and did not hand it over. */
+  holders: string[];
+  handovers: Handover[];
+  /** How many of the delegations are used. The assignment is not one of them. */
+  delegationsUsed: number;
   /** Every event that was read, including the rejected ones. */
   history: HistoryItem[];
   /** The last event that passed the integrity checks. Two participants can compare it. */
@@ -57,6 +86,45 @@ function checkIntegrity(
 }
 
 /**
+ * The rule that would stop an account from handing the task over to these recipients, or null.
+ * The interface asks before it offers the action, and readTask asks for every hand-over it reads.
+ */
+export function whyNotHandOver(view: TaskView, author: string, recipients: string[]): Rejection | null {
+  if (!view.participants.includes(author)) return 'not_a_participant';
+  if (recipients.length === 0) return 'no_recipients';
+  if (recipients.some((recipient) => view.participants.includes(recipient))) return 'already_participant';
+  if (view.status !== 'created' && view.delegationsUsed >= MOST_DELEGATIONS) return 'limit_reached';
+  return null;
+}
+
+function applyCreate(view: TaskView, envelope: Envelope, body: Extract<Body, { type: 'create' }>): Rejection | null {
+  if (envelope.seq !== 0) return 'not_the_first_event';
+  if (envelope.recipients.length !== 1 || envelope.recipients[0] !== envelope.author) return 'wrong_recipients';
+  view.title = body.title;
+  view.description = body.description;
+  view.deadline = body.deadline;
+  view.creator = envelope.author;
+  view.createdAt = envelope.createdAt;
+  view.participants = [envelope.author];
+  return null;
+}
+
+function applyHandover(view: TaskView, envelope: Envelope, body: HandoverBody): Rejection | null {
+  let rejected = whyNotHandOver(view, envelope.author, envelope.recipients);
+  // A hand-over to an account gives the key to that account and to nobody else.
+  if (!rejected && (envelope.recipients.length !== 1 || envelope.recipients[0] !== body.target.id)) rejected = 'wrong_recipients';
+
+  const kind = view.status === 'created' ? 'assignment' : 'delegation';
+  view.handovers.push({ seq: envelope.seq, from: envelope.author, target: body.target, recipients: envelope.recipients, at: envelope.createdAt, kind, rejected });
+  if (rejected) return rejected;
+
+  view.participants.push(...envelope.recipients);
+  if (kind === 'delegation') view.delegationsUsed += 1;
+  view.status = 'assigned';
+  return null;
+}
+
+/**
  * Reads the events of a task and computes its state.
  * `signPubOf` gives the signing key of an account whose key bundle the caller has already verified.
  */
@@ -75,6 +143,9 @@ export function readTask(
     createdAt: 0,
     status: 'created',
     participants: [],
+    holders: [],
+    handovers: [],
+    delegationsUsed: 0,
     history: [],
     head: null,
     damage: null,
@@ -99,24 +170,19 @@ export function readTask(
 
     previousHash = eventHash(envelope);
     view.head = { seq: position, hash: previousHash };
-    const item: HistoryItem = { seq: position, author: envelope.author, createdAt: envelope.createdAt, recipients: envelope.recipients, body, rejected: null };
-    view.history.push(item);
 
-    if (body.type === 'create') {
-      if (position !== 0) item.rejected = 'not_the_first_event';
-      else if (envelope.recipients.length !== 1 || envelope.recipients[0] !== envelope.author) item.rejected = 'wrong_recipients';
-      else {
-        view.title = body.title;
-        view.description = body.description;
-        view.deadline = body.deadline;
-        view.creator = envelope.author;
-        view.createdAt = envelope.createdAt;
-        view.participants = [envelope.author];
-      }
-    }
+    // Nothing but a creation can come before the task exists.
+    let rejected: Rejection | null;
+    if (body.type === 'create') rejected = applyCreate(view, envelope, body);
+    else if (view.creator === '') rejected = 'not_a_participant';
+    else rejected = applyHandover(view, envelope, body);
+    view.history.push({ seq: position, author: envelope.author, createdAt: envelope.createdAt, recipients: envelope.recipients, body, rejected });
   }
 
   // A task whose first event is missing, damaged or not a valid creation has no state to show.
   if (view.creator === '' && !view.damage) view.damage = { seq: 0, reason: 'unreadable' };
+
+  const handedOver = new Set(view.handovers.filter((handover) => !handover.rejected).map((handover) => handover.from));
+  view.holders = view.participants.filter((participant) => !handedOver.has(participant));
   return view;
 }
