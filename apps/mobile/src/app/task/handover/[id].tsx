@@ -11,6 +11,7 @@ import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { errorText, t } from '@/i18n/strings';
 import { ApiFailure, call } from '@/lib/api';
+import { addLogEntry } from '@/lib/log';
 import { withSession } from '@/lib/session';
 import { useTasks } from '@/lib/tasks';
 import { Spacing, Type, useTheme } from '@/theme';
@@ -28,14 +29,22 @@ export default withSession(function HandOverScreen({ session }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const token = session.token;
+  const myId = session.account.id;
 
   useEffect(() => {
     let current = true;
     const timer = setTimeout(async () => {
       try {
         const answer = await call('GET', `/v1/accounts?search=${encodeURIComponent(search.trim())}`, AccountList, { token });
-        // An account whose key bundle does not verify cannot be given a task.
-        if (current) setFound(answer.accounts.filter(isAccountValid));
+        if (current) {
+          // An account whose key bundle does not verify cannot be given a task.
+          const valid = answer.accounts.filter(isAccountValid);
+          // Each account that was left out is a check that failed, and the log of the device keeps it.
+          for (const account of answer.accounts) {
+            if (!valid.includes(account)) void addLogEntry(myId, { kind: 'check.account', accountId: account.id });
+          }
+          setFound(valid);
+        }
       } catch (failure) {
         if (current) setError(errorText(failure instanceof ApiFailure ? failure.code : 'unknown'));
       }
@@ -44,7 +53,7 @@ export default withSession(function HandOverScreen({ session }) {
       current = false;
       clearTimeout(timer);
     };
-  }, [search, token]);
+  }, [search, token, myId]);
 
   if (!task) {
     return (

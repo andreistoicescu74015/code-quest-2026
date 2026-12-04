@@ -27,6 +27,7 @@ export default withSession(function ProfileScreen({ session }) {
       </View>
       <Fingerprint accountId={account.id} />
       <Banner kind="info" text={t('profile.keysNote')} />
+      <Button label={t('profile.log')} onPress={() => router.push('/log')} kind="tonal" />
       <Button
         label={t('profile.logout')}
         kind="tonal"

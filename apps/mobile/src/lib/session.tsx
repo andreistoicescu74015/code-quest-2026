@@ -19,6 +19,7 @@ import type { ReactNode } from 'react';
 
 import { ApiFailure, call } from '@/lib/api';
 import { deviceAccounts, loadKeys, saveDeviceAccount } from '@/lib/device';
+import { addLogEntry } from '@/lib/log';
 import { readStored, writeStored } from '@/lib/store';
 import { readSession, writeSession } from '@/platform/session';
 
@@ -111,6 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const opened = checkedSession(answer, keys);
       await saveDeviceAccount({ id: accountIdOf(signing.publicKey), username, displayName }, keys);
       await remember(opened);
+      void addLogEntry(opened.account.id, { kind: 'register' });
       setSession(opened);
     },
 
@@ -124,11 +126,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       });
       const opened = checkedSession(answer, keys);
       await remember(opened);
+      void addLogEntry(opened.account.id, { kind: 'login' });
       setSession(opened);
     },
 
     async logout() {
-      if (session) await call('POST', '/v1/auth/logout', null, { token: session.token }).catch(() => undefined);
+      if (session) {
+        await call('POST', '/v1/auth/logout', null, { token: session.token }).catch(() => undefined);
+        // Waited for, so that the entry is stored before whoever logs the account out goes on:
+        // the self-test screen then removes everything the device keeps for its accounts.
+        await addLogEntry(session.account.id, { kind: 'logout' });
+      }
       await writeSession(null);
       setSession(null);
     },

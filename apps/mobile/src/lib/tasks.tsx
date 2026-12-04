@@ -1,6 +1,7 @@
 // The tasks of the logged-in account: fetched from the server as ciphertext, then verified,
 // decrypted and turned into their state here, on the device. The notices of the inbox are
-// raised here too, from the same events.
+// raised here too, from the same events, and the log of the device is written from here:
+// what the account did to its tasks and what the verification found wrong.
 
 import {
   AppendResponse,
@@ -18,12 +19,14 @@ import {
   wrapInfo,
   wrapKey,
 } from '@cq/protocol';
-import type { Account, Body, HistoryItem, StoredEvent, TaskView } from '@cq/protocol';
+import type { Account, Body, HistoryItem, Rejection, StoredEvent, TaskView } from '@cq/protocol';
 import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { t } from '@/i18n/strings';
 import { ApiFailure, call } from '@/lib/api';
+import { addLogEntry } from '@/lib/log';
+import type { Logged } from '@/lib/log';
 import { openChannel } from '@/lib/realtime';
 import type { OpenSession } from '@/lib/session';
 import { readStored, writeStored } from '@/lib/store';
@@ -148,6 +151,11 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
   /** Stores a value for this account. A write that fails loses nothing of this run: the value is still in memory. */
   const keep = (name: string, value: unknown) => void writeStored(me.id, name, value).catch(() => undefined);
 
+  /** Adds an entry to the log of the device, unless the account has left: nothing is stored for it any more. */
+  const record = (logged: Logged) => {
+    if (open.current) void addLogEntry(me.id, logged);
+  };
+
   /** Replaces the inbox: for the screens, for the next synchronization and in storage. */
   const putInbox = (next: Notice[]) => {
     notices.current = next;
@@ -181,7 +189,10 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
 
       // The server is not trusted for the keys it hands out: an account is used only if its bundle verifies.
       const nowKnown = { ...known.current };
-      for (const account of answer.accounts) if (isAccountValid(account)) nowKnown[account.id] = account;
+      for (const account of answer.accounts) {
+        if (isAccountValid(account)) nowKnown[account.id] = account;
+        else record({ kind: 'check.account', accountId: account.id });
+      }
 
       const nowStates = new Map(states.current);
       const raised: Raised[] = [];
@@ -198,9 +209,15 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
         // Without a key that opens it the task cannot be read, and readTask reports it as damaged.
         const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => nowKnown[id]?.signPub, previous);
         nowStates.set(task.taskId, view);
+        const added = view.history.slice(previous?.history.length ?? 0);
+        // What this reading found wrong goes to the log: each event that broke a rule, and the position where the history stopped being trusted.
+        for (const item of added) {
+          if (item.rejected) record({ kind: 'check.rejected', taskId: task.taskId, seq: item.seq, accountId: item.author, reason: item.rejected });
+        }
+        if (view.damage && !previous?.damage) record({ kind: 'check.damage', taskId: task.taskId, seq: view.damage.seq, reason: view.damage.reason });
         // The first synchronization of the account on this device is the baseline: it raises no notice.
         if (seen.current !== null) {
-          raised.push(...noticesOf(view, task.events, view.history.slice(previous?.history.length ?? 0), me.id, seen.current));
+          raised.push(...noticesOf(view, task.events, added, me.id, seen.current));
         }
       }
 
@@ -244,12 +261,15 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
 
   // This is how a user sees a history that was changed on the server: an event that was verified once is not asked for again otherwise.
   const reload = (): Promise<TaskView[]> =>
-    inTurn(() => {
+    inTurn(async () => {
       cursor.current = 0;
       states.current = new Map();
       // The keys are unwrapped again as well: one that came with a forged wrap would keep its task unreadable.
       taskKeys.current = new Map();
-      return synchronize();
+      const listed = await synchronize();
+      // Recorded once the server has answered: a reload that failed read nothing again.
+      record({ kind: 'reload' });
+      return listed;
     });
 
   useEffect(() => {
@@ -295,6 +315,7 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     const wrap = toB64u(await wrapKey(fromB64u(me.boxPub), taskKey, wrapInfo(taskId, me.id)));
     await call('POST', '/v1/tasks', AppendResponse, { token: session.token, body: { event, grants: [{ account: me.id, wrap }] } });
     taskKeys.current.set(taskId, taskKey);
+    record({ kind: 'task.create', taskId });
     await refresh();
     return taskId;
   };
@@ -329,6 +350,8 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       }
       try {
         await call('POST', `/v1/tasks/${taskId}/events`, AppendResponse, { token: session.token, body: { event, grants } });
+        // Recorded as soon as the server has the event: the synchronization that follows can fail without undoing it.
+        record(body.type === 'handover' ? { kind: 'task.handover', taskId, accountId: body.target.id } : { kind: 'task.complete', taskId });
         await refresh();
         return;
       } catch (error) {
@@ -339,19 +362,25 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     throw new ApiFailure(409, 'stale_head', 'The task kept changing.');
   };
 
+  /** The failure of an action that a rule of the task forbids. Nothing was sent, and the log of the device says so. */
+  const refusal = (taskId: string, rejection: Rejection, message: string): ApiFailure => {
+    record({ kind: 'refused', taskId, reason: rejection });
+    return new ApiFailure(0, `rule.${rejection}`, message);
+  };
+
   const handOver: TasksValue['handOver'] = (taskId, target) =>
     append(taskId, async (task) => {
       // The key is wrapped only for an account whose key bundle verifies against its id.
       if (!isAccountValid(target)) throw new ApiFailure(0, 'bad_answer', 'The keys of the account fail verification.');
       const rejection = whyNotHandOver(task, me.id, [target.id]);
-      if (rejection) throw new ApiFailure(0, `rule.${rejection}`, 'A rule of the task forbids this hand-over.');
+      if (rejection) throw refusal(taskId, rejection, 'A rule of the task forbids this hand-over.');
       return { body: { type: 'handover', target: { kind: 'account', id: target.id } }, recipients: [target] };
     });
 
   const complete: TasksValue['complete'] = (taskId, note) =>
     append(taskId, async (task) => {
       const rejection = whyNotComplete(task, me.id);
-      if (rejection) throw new ApiFailure(0, `rule.${rejection}`, 'A rule of the task forbids this completion.');
+      if (rejection) throw refusal(taskId, rejection, 'A rule of the task forbids this completion.');
       const text = note.trim();
       // A completion gives the task to nobody, so it brings no wrapped key.
       return { body: text === '' ? { type: 'complete' } : { type: 'complete', note: text }, recipients: [] };

@@ -31,6 +31,7 @@ function Screens() {
         <Stack.Screen name="people" options={{ title: t('people.title') }} />
         <Stack.Screen name="person/[id]" options={{ title: t('person.title') }} />
         <Stack.Screen name="profile" options={{ title: t('profile.title') }} />
+        <Stack.Screen name="log" options={{ title: t('log.title') }} />
       </Stack.Protected>
       <Stack.Protected guard={!loggedIn}>
         <Stack.Screen name="login" options={{ title: t('login.title') }} />

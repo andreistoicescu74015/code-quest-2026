@@ -32,7 +32,7 @@ export async function loadKeys(accountId: string): Promise<AccountKeys | null> {
   return { signSecret: fromB64u(signSecret), boxSecret: fromB64u(boxSecret) };
 }
 
-/** Removes every account from this device, with its keys and its inbox. The accounts cannot be used again afterwards. */
+/** Removes every account from this device, with its keys, its inbox and its log. The accounts cannot be used again afterwards. */
 export async function forgetDevice(): Promise<void> {
   for (const account of await deviceAccounts()) {
     await deleteSecret(keysName(account.id));

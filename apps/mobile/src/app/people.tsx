@@ -10,6 +10,7 @@ import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { errorText, t } from '@/i18n/strings';
 import { ApiFailure, call } from '@/lib/api';
+import { addLogEntry } from '@/lib/log';
 import { withSession } from '@/lib/session';
 import { Spacing, Type, useTheme } from '@/theme';
 
@@ -32,6 +33,10 @@ export default withSession(function PeopleScreen({ session }) {
         // The server is not trusted for the keys it hands out: an account whose key bundle does not verify is left out.
         const accounts = answer.accounts.filter(isAccountValid);
         if (current) {
+          // Each account that was left out is a check that failed, and the log of the device keeps it.
+          for (const account of answer.accounts) {
+            if (!accounts.includes(account)) void addLogEntry(me.id, { kind: 'check.account', accountId: account.id });
+          }
           setFound({ accounts, rejected: answer.accounts.length - accounts.length });
           setError(null);
         }
@@ -43,7 +48,7 @@ export default withSession(function PeopleScreen({ session }) {
       current = false;
       clearTimeout(timer);
     };
-  }, [search, token]);
+  }, [search, token, me.id]);
 
   return (
     <Screen padded={false}>
