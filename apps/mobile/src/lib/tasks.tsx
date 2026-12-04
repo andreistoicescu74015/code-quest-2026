@@ -98,18 +98,19 @@ export function displayNameOf(accountId: string, accounts: Record<string, Accoun
 
 /**
  * The notices that the events of one task, as an answer of the server brought them, raise for an account.
- * `added` holds the items that reading those events added to the history, in the same order. An event
- * that failed an integrity check, and every event after it, has no item and raises nothing.
- * `seen` is the highest changeId that was already turned into notices.
+ * `added` holds the items that reading those events added to the history. An event that the device had
+ * read before, one that failed an integrity check, and every event after such a failure has no item
+ * and raises nothing. `seen` is the highest changeId that was already turned into notices.
  */
 function noticesOf(view: TaskView, events: StoredEvent[], added: HistoryItem[], myId: string, seen: number): Raised[] {
   // Only a participant is told about a task.
   if (!view.participants.includes(myId)) return [];
   const raised: Raised[] = [];
-  added.forEach((item, index) => {
-    const { changeId } = events[index];
+  added.forEach((item) => {
+    // The event that was read at this position is the first one the answer holds for it.
+    const changeId = events.find((event) => event.seq === item.seq)?.changeId;
     // Nothing for what was announced before, for what this account wrote itself, or for an event that broke a rule.
-    if (changeId <= seen || item.author === myId || item.rejected) return;
+    if (changeId === undefined || changeId <= seen || item.author === myId || item.rejected) return;
     let kind: Notice['kind'];
     if (item.body.type === 'handover' && item.recipients.includes(myId)) kind = 'received';
     else if (item.body.type === 'complete') kind = 'completed';
@@ -190,10 +191,11 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
           key = await unwrapKey(session.keys.boxSecret, fromB64u(task.wrap), wrapInfo(task.taskId, me.id)).catch(() => undefined);
           if (key) taskKeys.current.set(task.taskId, key);
         }
-        // A wrapped key means that the account was given the task after the cursor, and the answer holds
-        // the whole history. Without one, the events continue the state that is held for the task.
-        const previous = task.wrap ? undefined : nowStates.get(task.taskId);
-        // Without a key that opens it, or without the state that its events continue, the task cannot be read, and readTask reports it as damaged.
+        // The state that is held for the task is always the starting point, whatever the answer looks like:
+        // readTask skips what this device has verified and never replaces it. A server that sends an older
+        // history again, with or without a wrapped key, therefore cannot take a verified event back.
+        const previous = nowStates.get(task.taskId);
+        // Without a key that opens it the task cannot be read, and readTask reports it as damaged.
         const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => nowKnown[id]?.signPub, previous);
         nowStates.set(task.taskId, view);
         // The first synchronization of the account on this device is the baseline: it raises no notice.

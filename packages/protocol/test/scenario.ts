@@ -28,7 +28,9 @@ export function scenario() {
   const read = (): TaskView => readTask(taskId, events, taskKey, (id) => keys.get(id));
   /** Reads only the events after `previous`, as a device does when it synchronizes. */
   const readOn = (previous: TaskView): TaskView => readTask(taskId, events.slice(previous.history.length), taskKey, (id) => keys.get(id), previous);
+  /** Reads whatever a server sends for the task, on top of the state a device holds. */
+  const readWith = (previous: TaskView, sent: Envelope[]): TaskView => readTask(taskId, sent, taskKey, (id) => keys.get(id), previous);
 
   append(people.x, [people.x.id], { type: 'create', title: 'Raportul trimestrial', description: '', deadline: 1_796_500_000_000 });
-  return { ...people, events, append, handOver, complete, read, readOn };
+  return { ...people, events, append, handOver, complete, read, readOn, readWith };
 }

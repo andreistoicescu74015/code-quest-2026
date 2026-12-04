@@ -11,7 +11,7 @@ import type { Body, CompleteBody, Envelope, HandoverBody } from './schemas.ts';
 export const MOST_DELEGATIONS = 3;
 
 /** Why the history of a task stopped being trusted. */
-export type Damage = 'wrong_task' | 'wrong_position' | 'broken_chain' | 'unknown_author' | 'bad_signature' | 'unreadable';
+export type Damage = 'wrong_task' | 'wrong_position' | 'broken_chain' | 'unknown_author' | 'bad_signature' | 'unreadable' | 'conflict';
 
 /** Why an intact event was left out of the state. */
 export type Rejection =
@@ -154,8 +154,10 @@ function applyComplete(view: TaskView, envelope: Envelope, body: CompleteBody): 
  * Reads the events of a task and computes its state.
  * `signPubOf` gives the signing key of an account whose key bundle the caller has already verified.
  *
- * With `previous`, the state computed from the events read so far, `envelopes` holds only the
- * events that follow them. The reading goes on from there, so each event is verified once.
+ * With `previous`, the state computed from the events read so far, the reading goes on from there,
+ * so each event is verified once. What was verified is never replaced: events at positions already
+ * read are skipped, whatever a server sends for them, and an event that differs from the verified
+ * one at the last position is reported as a conflict, with the state kept as it was.
  */
 export function readTask(
   taskId: string,
@@ -166,6 +168,15 @@ export function readTask(
 ): TaskView {
   // Nothing is read after the position where a history stopped being trusted.
   if (previous?.damage) return previous;
+
+  let unread = envelopes;
+  if (previous?.head) {
+    const head = previous.head;
+    // A second event for the last verified position means two histories of one task. The device keeps the one it verified.
+    const again = envelopes.find((envelope) => envelope.seq === head.seq);
+    if (again && eventHash(again) !== head.hash) return { ...previous, damage: { seq: head.seq, reason: 'conflict' } };
+    unread = envelopes.filter((envelope) => envelope.seq > head.seq);
+  }
 
   const view: TaskView = previous
     ? { ...previous, participants: [...previous.participants], handovers: [...previous.handovers], history: [...previous.history] }
@@ -189,8 +200,8 @@ export function readTask(
 
   const start = view.head ? view.head.seq + 1 : 0;
   let previousHash = view.head ? view.head.hash : NO_PREVIOUS_EVENT;
-  for (let position = start; position < start + envelopes.length; position++) {
-    const envelope = envelopes[position - start];
+  for (let position = start; position < start + unread.length; position++) {
+    const envelope = unread[position - start];
     let reason = checkIntegrity(envelope, taskId, position, previousHash, signPubOf);
     let body: Body | null = null;
     if (!reason) {

@@ -111,9 +111,10 @@ const ro = {
   'damage.unknown_author': 'autor ale cărui chei nu se pot verifica',
   'damage.bad_signature': 'semnătură nevalidă',
   'damage.unreadable': 'nu se poate decripta',
+  'damage.conflict': 'serverul a arătat alt eveniment decât cel verificat deja pe acest dispozitiv',
 
   'rejection.not_the_first_event': 'un task se creează o singură dată',
-  'rejection.wrong_recipients': 'cheia a fost dată altor conturi decât ținta predării',
+  'rejection.wrong_recipients': 'cheia task-ului a fost dată altor conturi decât cele permise',
   'rejection.not_a_participant': 'autorul nu participă la task',
   'rejection.no_recipients': 'predarea nu are niciun destinatar',
   'rejection.already_participant': 'destinatarul participă deja la task',
@@ -147,6 +148,7 @@ const ro = {
   'inbox.new': 'nou',
   'inbox.markAll': 'Marchează toate ca citite',
   'inbox.unknownTask': 'Task-ul nu mai e pe acest dispozitiv',
+  'inbox.subtitle': '{title}, {time}',
   'inbox.notify.enable': 'Activează notificările',
   'inbox.notify.denied': 'Notificările sunt blocate pentru această aplicație. Noutățile rămân în această listă.',
   'inbox.notify.test': 'Trimite o notificare de probă',
@@ -162,6 +164,7 @@ const ro = {
 
   'banner.received': '{name} ți-a dat task-ul: {title}',
   'banner.completed': '{name} a finalizat task-ul: {title}',
+  'banner.hint': 'Deschide task-ul',
 
   'people.title': 'Oameni',
   'people.search': 'Caută după nume',
@@ -227,6 +230,7 @@ const ro = {
   'selftest.network.socket.open': 'Deschis de {seconds} s.',
   'selftest.network.socket.closed': 'S-a închis după {seconds} s.',
   'selftest.network.socket.never': 'Nu s-a putut deschide.',
+  'selftest.network.socket.refused': 'Serverul a refuzat sesiunea. Intră din nou în cont.',
   'selftest.network.socket.needsSession': 'Verificarea are nevoie de un cont deschis. Intră în cont și deschide din nou acest ecran.',
 };
 
@@ -342,9 +346,10 @@ const en: Record<Key, string> = {
   'damage.unknown_author': 'an author whose keys cannot be verified',
   'damage.bad_signature': 'invalid signature',
   'damage.unreadable': 'it cannot be decrypted',
+  'damage.conflict': 'the server showed another event than the one this device had verified',
 
   'rejection.not_the_first_event': 'a task is created only once',
-  'rejection.wrong_recipients': 'the key was given to accounts other than the target of the hand-over',
+  'rejection.wrong_recipients': 'the key of the task was given to accounts other than the ones allowed',
   'rejection.not_a_participant': 'the author does not take part in the task',
   'rejection.no_recipients': 'the hand-over has no recipient',
   'rejection.already_participant': 'the recipient already takes part in the task',
@@ -378,6 +383,7 @@ const en: Record<Key, string> = {
   'inbox.new': 'new',
   'inbox.markAll': 'Mark all as read',
   'inbox.unknownTask': 'The task is no longer on this device',
+  'inbox.subtitle': '{title}, {time}',
   'inbox.notify.enable': 'Turn on notifications',
   'inbox.notify.denied': 'Notifications are blocked for this application. Updates stay in this list.',
   'inbox.notify.test': 'Send a test notification',
@@ -393,6 +399,7 @@ const en: Record<Key, string> = {
 
   'banner.received': '{name} gave you the task: {title}',
   'banner.completed': '{name} completed the task: {title}',
+  'banner.hint': 'Opens the task',
 
   'people.title': 'People',
   'people.search': 'Search by name',
@@ -458,6 +465,7 @@ const en: Record<Key, string> = {
   'selftest.network.socket.open': 'Open for {seconds} s.',
   'selftest.network.socket.closed': 'It closed after {seconds} s.',
   'selftest.network.socket.never': 'It could not be opened.',
+  'selftest.network.socket.refused': 'The server refused the session. Log in again.',
   'selftest.network.socket.needsSession': 'The check needs an open account. Log in and open this screen again.',
 };
 
