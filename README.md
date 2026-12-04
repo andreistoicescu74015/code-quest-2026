@@ -6,7 +6,9 @@ The brief asks for an application that lets a company hand out tasks to people a
 
 ## Documentation
 
-All documentation is in the [wiki](https://github.com/andreistoicescu74015/code-quest-2026/wiki). Start with [Requirements](https://github.com/andreistoicescu74015/code-quest-2026/wiki/Requirements), which lists what the brief asks for and how each item is scored. A page changes in the same step as the code it describes.
+The documentation is in the [wiki](https://github.com/andreistoicescu74015/code-quest-2026/wiki). Start with [Requirements](https://github.com/andreistoicescu74015/code-quest-2026/wiki/Requirements), which lists what the brief asks for and how each item is scored. A page changes in the same step as the code it describes.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how commits are written.
 
 ## License
 
