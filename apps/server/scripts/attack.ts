@@ -9,6 +9,8 @@
 //   node scripts/attack.ts restore-byte            put the byte back
 //   node scripts/attack.ts forge-event             append an event to the newest task in the name of its creator
 //   node scripts/attack.ts remove-forged           remove that event
+//   node scripts/attack.ts edit-audit              turn the newest refused login in the audit log into a successful one
+//   node scripts/attack.ts restore-audit           put the entry back
 
 import { eventHash, fromB64u, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
 
@@ -122,6 +124,29 @@ const commands: Record<string, () => void> = {
     db.prepare('UPDATE task SET head_seq = ?, head_hash = ? WHERE id = ?').run(Number(headSeq), Buffer.from(headHash, 'hex'), taskId);
     drop('attack.forged');
     console.log('The forged event was removed.');
+  },
+
+  'edit-audit': () => {
+    // The attacker has the database but not the key of the audit log, so the entry is changed and its mac stays as it was.
+    if (note('attack.audit')) throw new Error('An audit entry is already edited. Run restore-audit first.');
+    const entry = (db.prepare("SELECT id, outcome FROM audit_entry WHERE action = 'auth.login' AND outcome <> 'ok' ORDER BY id DESC LIMIT 1").get() ??
+      db.prepare('SELECT id, outcome FROM audit_entry ORDER BY id DESC LIMIT 1').get()) as { id: number; outcome: string } | undefined;
+    if (!entry) throw new Error('The audit log holds no entry yet.');
+    // Without a refused login to hide, the newest entry is the one edited. If it was accepted, it is made to look refused.
+    const forged = entry.outcome === 'ok' ? 'unauthorized' : 'ok';
+    keep('attack.audit', `${entry.id}:${entry.outcome}`);
+    db.prepare('UPDATE audit_entry SET outcome = ? WHERE id = ?').run(forged, entry.id);
+    console.log(`Entry ${entry.id} of the audit log now says "${forged}" where it said "${entry.outcome}".`);
+    console.log('The verification, node scripts/audit.ts verify, finds that the entry no longer matches its mac, and names it.');
+  },
+
+  'restore-audit': () => {
+    const saved = note('attack.audit');
+    if (!saved) throw new Error('No audit entry was edited.');
+    const [id, outcome] = saved.split(':');
+    db.prepare('UPDATE audit_entry SET outcome = ? WHERE id = ?').run(outcome, Number(id));
+    drop('attack.audit');
+    console.log(`Entry ${id} of the audit log is as the server wrote it again.`);
   },
 };
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { buildApp } from '../src/app.ts';
-import { databaseKey, masterKey, openDatabase } from '../src/db.ts';
+import { auditKey, databaseKey, masterKey, openDatabase } from '../src/db.ts';
 
 function temporaryDataDir(): string {
   return mkdtempSync(join(tmpdir(), 'cq-server-'));
@@ -13,8 +13,9 @@ function temporaryDataDir(): string {
 
 test('GET /health answers from the encrypted database', async () => {
   const dataDir = temporaryDataDir();
-  const db = openDatabase(dataDir, databaseKey(masterKey(dataDir, 'a passphrase for the test')));
-  const app = await buildApp(db, { log: false });
+  const master = masterKey(dataDir, 'a passphrase for the test');
+  const db = openDatabase(dataDir, databaseKey(master));
+  const app = await buildApp(db, auditKey(master), { log: false });
   try {
     const response = await app.inject({ method: 'GET', url: '/health' });
     assert.equal(response.statusCode, 200);

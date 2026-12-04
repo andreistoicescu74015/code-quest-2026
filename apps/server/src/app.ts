@@ -11,6 +11,7 @@ import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 
+import { recordRequests } from './audit.ts';
 import { Challenges, tokenHash } from './auth.ts';
 import { accountOfSession } from './db.ts';
 import type { Db } from './db.ts';
@@ -45,13 +46,16 @@ function sessionIn(message: string): Buffer | undefined {
   }
 }
 
-export async function buildApp(db: Db, options: { log: boolean } = { log: true }): Promise<FastifyInstance> {
+export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean } = { log: true }): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.log, bodyLimit: BODY_LIMIT });
 
   // Every route declares the schema of its request and of its answers. The same schemas
   // validate what comes in, shape what goes out and produce the API documentation.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  // The audit log is set up before anything that can refuse a request, so that it records those refusals too.
+  recordRequests(app, db, auditKey);
 
   // Until the server has a certificate it speaks plain HTTP inside the hotspot network,
   // so the two headers that tell a browser to insist on HTTPS are left out.

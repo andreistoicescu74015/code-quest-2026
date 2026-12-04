@@ -9,7 +9,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '3';
+const SCHEMA_VERSION = '4';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (
@@ -71,6 +71,18 @@ const SCHEMA = `
   ) STRICT;
 
   CREATE INDEX IF NOT EXISTS task_grant_by_account ON task_grant (account_id);
+
+  CREATE TABLE IF NOT EXISTS audit_entry (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    account_id TEXT REFERENCES account (id),
+    action TEXT NOT NULL,
+    target TEXT,
+    outcome TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    prev_mac BLOB NOT NULL,
+    mac BLOB NOT NULL
+  ) STRICT;
 `;
 
 /**
@@ -93,6 +105,10 @@ export function subKey(master: Buffer, purpose: string): Buffer {
 
 export function databaseKey(master: Buffer): Buffer {
   return subKey(master, 'cq1.server.database');
+}
+
+export function auditKey(master: Buffer): Buffer {
+  return subKey(master, 'cq1.server.audit');
 }
 
 export function openDatabase(dataDir: string, key: Buffer): Db {
@@ -289,4 +305,39 @@ export function changesFor(db: Db, accountId: string, cursor: number): SyncedRow
 
 export function accountsByIds(db: Db, ids: string[]): AccountRow[] {
   return ids.map((id) => accountById(db, id)).filter((row) => row !== undefined);
+}
+
+// The audit log. Its entries form a chain, which audit.ts builds and verifies.
+
+export type AuditRow = {
+  id: number;
+  at: number;
+  /** Null when the request had no valid session. */
+  account_id: string | null;
+  action: string;
+  target: string | null;
+  /** 'ok', or the error code of the refusal. */
+  outcome: string;
+  ip: string;
+  prev_mac: Buffer;
+  mac: Buffer;
+};
+
+/**
+ * Stores the entry that `next` makes from the newest one. Reading the newest entry and writing the one after it
+ * is one transaction, which holds the write lock from its start, so no two entries continue from the same one.
+ */
+export function appendAuditEntry(db: Db, next: (newest: AuditRow | undefined) => AuditRow): void {
+  db.transaction(() => {
+    const newest = db.prepare('SELECT * FROM audit_entry ORDER BY id DESC LIMIT 1').get() as AuditRow | undefined;
+    db.prepare(
+      `INSERT INTO audit_entry (id, at, account_id, action, target, outcome, ip, prev_mac, mac)
+       VALUES (@id, @at, @account_id, @action, @target, @outcome, @ip, @prev_mac, @mac)`,
+    ).run(next(newest));
+  }).immediate();
+}
+
+/** Every audit entry, from the first. */
+export function auditEntries(db: Db): AuditRow[] {
+  return db.prepare('SELECT * FROM audit_entry ORDER BY id').all() as AuditRow[];
 }

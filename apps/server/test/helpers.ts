@@ -23,21 +23,22 @@ import type { KeyPair } from '@cq/protocol';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApp } from '../src/app.ts';
-import { databaseKey, masterKey, openDatabase } from '../src/db.ts';
+import { auditKey, databaseKey, masterKey, openDatabase } from '../src/db.ts';
 import type { Db } from '../src/db.ts';
 
-export type TestServer = { app: FastifyInstance; db: Db; dataDir: string; close: () => Promise<void> };
+export type TestServer = { app: FastifyInstance; db: Db; auditKey: Buffer; dataDir: string; close: () => Promise<void> };
 
 export async function startTestServer(): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'cq-server-'));
-  const db = openDatabase(dataDir, databaseKey(masterKey(dataDir, 'a passphrase for the tests')));
-  const app = await buildApp(db, { log: false });
+  const master = masterKey(dataDir, 'a passphrase for the tests');
+  const db = openDatabase(dataDir, databaseKey(master));
+  const app = await buildApp(db, auditKey(master), { log: false });
   const close = async (): Promise<void> => {
     await app.close();
     db.close();
     rmSync(dataDir, { recursive: true, force: true });
   };
-  return { app, db, dataDir, close };
+  return { app, db, auditKey: auditKey(master), dataDir, close };
 }
 
 /** A device with the keys of one account. */

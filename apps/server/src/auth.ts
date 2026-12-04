@@ -54,10 +54,15 @@ export class Challenges {
   }
 }
 
+/** The account behind the bearer token of a request, when the token belongs to an open session. */
+export function accountOfBearer(db: Db, authorization: string | undefined, now: number): AccountRow | undefined {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1];
+  return token ? accountOfSession(db, tokenHash(token), now) : undefined;
+}
+
 /** The account behind the bearer token of a request. Refuses with 401 when there is none. */
 export function accountOfRequest(db: Db, authorization: string | undefined, now: number): AccountRow {
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1];
-  const account = token && accountOfSession(db, tokenHash(token), now);
+  const account = accountOfBearer(db, authorization, now);
   if (!account) throw new ApiError(401, 'unauthorized', 'This request needs a valid session.');
   return account;
 }

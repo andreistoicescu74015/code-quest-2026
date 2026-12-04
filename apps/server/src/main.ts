@@ -1,7 +1,7 @@
 // Starts the server: asks for the passphrase, opens the encrypted database, listens.
 
 import { buildApp } from './app.ts';
-import { databaseKey, masterKey, openDatabase } from './db.ts';
+import { auditKey, databaseKey, masterKey, openDatabase } from './db.ts';
 
 const port = Number(process.env.CQ_PORT ?? 3000);
 const dataDir = process.env.CQ_DATA_DIR ?? 'data';
@@ -43,8 +43,9 @@ try {
   const passphrase = await readPassphrase();
   if (passphrase.length < 12) throw new Error('The database passphrase needs at least 12 characters.');
 
-  const db = openDatabase(dataDir, databaseKey(masterKey(dataDir, passphrase)));
-  const app = await buildApp(db);
+  const master = masterKey(dataDir, passphrase);
+  const db = openDatabase(dataDir, databaseKey(master));
+  const app = await buildApp(db, auditKey(master));
 
   const stop = async (): Promise<void> => {
     await app.close();
