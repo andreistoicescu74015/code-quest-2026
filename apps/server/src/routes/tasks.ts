@@ -20,9 +20,10 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import { accountOfRequest } from '../auth.ts';
-import { accountsByIds, appendEvent, changesFor } from '../db.ts';
+import { accountsByIds, accountsGiven, appendEvent, changesFor } from '../db.ts';
 import type { AccountRow, Db, EventRow } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import type { Hub } from '../realtime.ts';
 import { toAccount } from './auth.ts';
 
 const bytes = (value: string): Buffer => Buffer.from(fromB64u(value));
@@ -51,7 +52,7 @@ function toEvent(row: EventRow): StoredEvent {
   };
 }
 
-export function taskRoutes(app: FastifyInstance, db: Db): void {
+export function taskRoutes(app: FastifyInstance, db: Db, hub: Hub): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
 
   function append(account: AccountRow, body: AppendRequest, reply: FastifyReply) {
@@ -78,7 +79,11 @@ export function taskRoutes(app: FastifyInstance, db: Db): void {
       MOST_EVENTS,
       Date.now(),
     );
-    if (result.outcome === 'stored') return reply.code(201).send({ changeId: result.changeId, hash });
+    if (result.outcome === 'stored') {
+      // The wrapped keys of this event are stored by now, so an account that receives the task through it is told as well.
+      hub.signal(accountsGiven(db, event.taskId), result.changeId);
+      return reply.code(201).send({ changeId: result.changeId, hash });
+    }
     if (result.outcome === 'repeated') return reply.code(200).send({ changeId: result.changeId, hash });
     const [status, message] = REFUSALS[result.outcome];
     throw new ApiError(status, result.outcome, message);

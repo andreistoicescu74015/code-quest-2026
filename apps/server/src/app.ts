@@ -1,5 +1,7 @@
 // The HTTP and WebSocket interface of the server.
 
+import { SocketAuth } from '@cq/protocol';
+import type { SocketMessage } from '@cq/protocol';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import swagger from '@fastify/swagger';
@@ -9,9 +11,11 @@ import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 
-import { Challenges } from './auth.ts';
+import { Challenges, tokenHash } from './auth.ts';
+import { accountOfSession } from './db.ts';
 import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
+import { Hub } from './realtime.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { authRoutes } from './routes/auth.ts';
 import { taskRoutes } from './routes/tasks.ts';
@@ -21,6 +25,25 @@ const WEB_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:8081'];
 
 const BODY_LIMIT = 64 * 1024;
 const PING_EVERY_MS = 25_000;
+const AUTHENTICATE_WITHIN_MS = 5_000;
+/** The only message a client sends on the socket is its session token, about 70 bytes. */
+const SOCKET_MESSAGE_LIMIT = 1024;
+/** The close code for a socket without an open session. Codes from 4000 to 4999 are left to applications, and this one follows HTTP 401. */
+const NO_SESSION = 4401;
+/**
+ * The close code for a socket that presented nothing in time. It follows HTTP 408. Unlike NO_SESSION it says
+ * nothing against the session, so a client that was only slow, a phone busy verifying signatures, connects again.
+ */
+const TOO_SLOW = 4408;
+
+/** The hash of the session token that the first message of a socket carries, when it is an auth message. */
+function sessionIn(message: string): Buffer | undefined {
+  try {
+    return tokenHash(SocketAuth.parse(JSON.parse(message)).token);
+  } catch {
+    return undefined;
+  }
+}
 
 export async function buildApp(db: Db, options: { log: boolean } = { log: true }): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.log, bodyLimit: BODY_LIMIT });
@@ -37,7 +60,7 @@ export async function buildApp(db: Db, options: { log: boolean } = { log: true }
     contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
   });
   await app.register(cors, { origin: WEB_ORIGINS });
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: SOCKET_MESSAGE_LIMIT } });
   await app.register(swagger, {
     openapi: { info: { title: 'Code Quest 2026 API', version: '0.1.0' } },
     transform: jsonSchemaTransform,
@@ -64,24 +87,45 @@ export async function buildApp(db: Db, options: { log: boolean } = { log: true }
     return { status: 'ok', time: Date.now() };
   });
 
+  const hub = new Hub();
   authRoutes(app, db, new Challenges());
   accountRoutes(app, db);
-  taskRoutes(app, db);
+  taskRoutes(app, db, hub);
 
-  // For now the socket only answers a greeting and stays open, which is what the self-test
-  // of the client needs. Authentication and the "changed" signal come with the next slices.
+  // The real-time channel. A socket presents its session in its first message and from then on
+  // only listens: the hub tells it when its account has something new to synchronize.
   app.get('/v1/ws', { websocket: true, schema: { hide: true } }, (socket) => {
+    let session: { accountId: string; hash: Buffer } | undefined;
     let answered = true;
-    const timer = setInterval(() => {
+
+    const deadline = setTimeout(() => {
+      if (!session) socket.close(TOO_SLOW);
+    }, AUTHENTICATE_WITHIN_MS);
+    const ping = setInterval(() => {
+      // A logout or an expiry ends the session without touching its socket, so every ping also checks that the session is still open.
+      if (session && !accountOfSession(db, session.hash, Date.now())) return socket.close(NO_SESSION);
       if (!answered) return socket.terminate();
       answered = false;
       socket.ping();
     }, PING_EVERY_MS);
+
     socket.on('pong', () => {
       answered = true;
     });
-    socket.on('close', () => clearInterval(timer));
-    socket.on('message', () => socket.send(JSON.stringify({ type: 'ready', time: Date.now() })));
+    socket.on('close', () => {
+      clearTimeout(deadline);
+      clearInterval(ping);
+      if (session) hub.remove(session.accountId, socket);
+    });
+    // Only the first message is read: the channel carries signals from the server and nothing else.
+    socket.once('message', (data) => {
+      const hash = sessionIn(data.toString());
+      const account = hash && accountOfSession(db, hash, Date.now());
+      if (!hash || !account) return socket.close(NO_SESSION);
+      session = { accountId: account.id, hash };
+      socket.send(JSON.stringify({ type: 'ready' } satisfies SocketMessage));
+      hub.add(account.id, socket);
+    });
   });
 
   return app;

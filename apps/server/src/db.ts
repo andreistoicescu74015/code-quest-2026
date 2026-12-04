@@ -261,6 +261,12 @@ export function appendEvent(db: Db, event: NewEvent, grants: NewGrant[], mostEve
   })();
 }
 
+/** The ids of the accounts that were given a task. */
+export function accountsGiven(db: Db, taskId: string): string[] {
+  const rows = db.prepare('SELECT account_id FROM task_grant WHERE task_id = ?').all(taskId) as { account_id: string }[];
+  return rows.map((row) => row.account_id);
+}
+
 export type SyncedRows = { cursor: number; tasks: { taskId: string; wrap: Buffer | null; events: EventRow[] }[] };
 
 /**
