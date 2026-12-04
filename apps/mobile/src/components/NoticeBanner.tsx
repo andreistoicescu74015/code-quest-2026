@@ -30,6 +30,7 @@ export function NoticeBanner() {
   return (
     <Pressable
       accessibilityRole="alert"
+      accessibilityHint={t('banner.hint')}
       android_ripple={{ color: theme.onPrimary }}
       onPress={() => {
         markRead(banner.id);

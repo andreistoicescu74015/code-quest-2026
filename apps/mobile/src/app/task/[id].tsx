@@ -84,7 +84,8 @@ export default withSession(function TaskScreen({ session }) {
       <TaskCard task={task} accounts={accounts} myId={myId} />
 
       {/* Outside the form below: when somebody else completes the task first, the form goes away and this text says why. */}
-      {error !== null && <Banner kind="error" text={error} />}
+      {/* Not when the task shows this account's own completion: the answer was lost on the way, and the completion went through. */}
+      {error !== null && task.completion?.by !== myId && <Banner kind="error" text={error} />}
 
       {canWrite && !completing && !limitReached && (
         <Button label={t(task.status === 'created' ? 'task.assign' : 'task.delegate')} onPress={() => router.push(`/task/handover/${task.taskId}`)} />

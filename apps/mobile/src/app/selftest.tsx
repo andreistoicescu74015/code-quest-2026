@@ -80,10 +80,15 @@ function failed(error: unknown): Row[] {
   return [{ label: '', outcome: 'fail', detail: error instanceof Error ? error.message : String(error) }];
 }
 
-type SocketState = { phase: 'connecting' | 'open' | 'closed'; seconds: number };
+type SocketState = { phase: 'connecting' | 'open' | 'closed'; seconds: number; refused?: boolean };
+
+/** The close code of the server for a socket whose session it does not accept. */
+const NO_SESSION = 4401;
 
 function socketRow(state: SocketState): Row {
   const label = t('selftest.network.socket');
+  // The network is fine here: the server answered, and what it refused is the session.
+  if (state.refused) return { label, outcome: 'fail', detail: t('selftest.network.socket.refused') };
   if (state.phase === 'connecting') return { label, outcome: 'wait', detail: t('selftest.network.socket.connecting') };
   if (state.phase === 'open') {
     const outcome = state.seconds >= SOCKET_HAS_TO_STAY_OPEN_S ? 'pass' : 'wait';
@@ -132,9 +137,9 @@ export default function SelfTestScreen() {
       connection.send(JSON.stringify({ type: 'auth', token }));
       setSocket({ phase: 'open', seconds: 0 });
     };
-    connection.onclose = () => {
+    connection.onclose = (event) => {
       clearInterval(tick);
-      setSocket({ phase: 'closed', seconds: openedAt ? Math.round((Date.now() - openedAt) / 1000) : 0 });
+      setSocket({ phase: 'closed', seconds: openedAt ? Math.round((Date.now() - openedAt) / 1000) : 0, refused: event.code === NO_SESSION });
     };
     return () => {
       clearInterval(tick);
