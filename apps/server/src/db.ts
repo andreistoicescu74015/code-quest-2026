@@ -306,8 +306,9 @@ export function appendEvent(db: Db, event: NewEvent, grants: NewGrant[], mostEve
     const known = (id: string): boolean => db.prepare('SELECT 1 FROM account WHERE id = ?').get(id) !== undefined;
     if (granted.length !== needed.length || new Set(granted).size !== granted.length) return { outcome: 'grant_mismatch' };
     if (!granted.every((id) => needed.includes(id)) || !event.recipients.every(known)) return { outcome: 'grant_mismatch' };
-    // No new key is wrapped for a closed account: its device deleted the private key that would open it.
-    if (granted.some((id) => closingOf(db, id))) return { outcome: 'recipient_closed' };
+    // No task is given to a closed account: its device deleted the private key that would open it. Every signed recipient is
+    // looked at, also one that brings no key because an earlier event, perhaps one that the clients rejected, already gave it one.
+    if (event.recipients.some((id) => closingOf(db, id))) return { outcome: 'recipient_closed' };
 
     if (event.seq === 0) {
       db.prepare('INSERT INTO task (id, creator_id, created_at, head_seq, head_hash) VALUES (?, ?, ?, ?, ?)').run(event.task_id, event.author_id, now, 0, event.hash);

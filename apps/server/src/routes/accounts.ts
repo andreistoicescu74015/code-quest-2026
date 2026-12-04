@@ -64,8 +64,9 @@ export function accountRoutes(app: FastifyInstance, db: Db): void {
       // No session is asked for: a device calls this for an account it is not logged in to, before it deletes the keys
       // of that account. The answer holds nothing that the directory does not give to every registered account.
       if (!accountById(db, request.params.id)) throw new ApiError(404, 'not_found', 'There is no account with this id.');
-      const state: AccountState['state'] = closingOf(db, request.params.id) ? 'closed' : 'open';
-      return { state };
+      // The statement goes with the answer: a device deletes its keys on this answer, and it has to be able to check that the account signed the closing.
+      const closing = closingOf(db, request.params.id);
+      return closing ? { state: 'closed' as const, closed: { at: closing.closed_at, sig: toB64u(closing.sig) } } : { state: 'open' as const };
     },
   );
 

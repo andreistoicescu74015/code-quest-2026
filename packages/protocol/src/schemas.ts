@@ -48,8 +48,11 @@ export const Account = KeyBundle.extend({
  */
 export const Closing = z.strictObject({ account: AccountId, closedAt: Timestamp, sig: bytes(64) });
 
-/** What the server says about an account to a device that has no session for it. */
-export const AccountState = z.strictObject({ state: z.enum(['open', 'closed']) });
+/**
+ * What the server says about an account to a device that has no session for it. For a closed account it hands out the
+ * closing statement, so that the device can check it with its own key before it acts on the answer.
+ */
+export const AccountState = z.strictObject({ state: z.enum(['open', 'closed']), closed: z.strictObject({ at: Timestamp, sig: bytes(64) }).optional() });
 
 export const RegisterRequest = z.strictObject({ bundle: KeyBundle, authKey: bytes(32) });
 export const ChallengeRequest = z.strictObject({ username: Username });

@@ -12,6 +12,7 @@ import {
   fromB64u,
   GroupList,
   isAccountValid,
+  isClosingValid,
   makeBundle,
   newBoxKeyPair,
   newSigningKeyPair,
@@ -54,9 +55,10 @@ function sendTo(server: TestServer) {
   return (payload: object, from?: Device) => server.app.inject({ method: 'POST', url: '/v1/accounts/close', headers: from ? bearer(from.token) : {}, payload });
 }
 
-/** What the server says about an account to anybody who asks, with or without a session. */
+/** Whether the server says that an account is open or closed, to anybody who asks, with or without a session. */
 async function stateOf(app: FastifyInstance, accountId: string): Promise<unknown> {
-  return (await app.inject({ method: 'GET', url: `/v1/accounts/${accountId}/state` })).json();
+  const { state } = (await app.inject({ method: 'GET', url: `/v1/accounts/${accountId}/state` })).json();
+  return { state };
 }
 
 function closingsStored(db: Db) {
@@ -283,10 +285,10 @@ test('a wrapped key for a closed account is refused, and one for an open account
     );
     assert.deepEqual(await refusal(create({ event: forBogdan, grants: toBogdan.grants })), [422, 'recipient_closed']);
 
-    // The refusal is about new keys. An event that names Bogdan in a task whose key he was given before
-    // brings none, and the server stores it as it did before he closed his account.
+    // The refusal is about every recipient, not only about new keys. An event that names Bogdan in a task whose key he was
+    // given before brings none, and it is refused all the same: a task must not come to rest with an account nobody can use.
     const again = await handOverRequest(ana, held, { seq: 1, hash: eventHash(given.event) }, bogdan);
-    assert.equal((await append(held.taskId, { event: again.event, grants: [] })).statusCode, 201);
+    assert.deepEqual(await refusal(append(held.taskId, { event: again.event, grants: [] })), [422, 'recipient_closed']);
   } finally {
     await server.close();
   }
@@ -334,7 +336,11 @@ test('the state of an account is open, closed, or not found, and asking needs no
     assert.equal((await close(server.app, ana)).statusCode, 200);
     const closed = await state(ana.id);
     assert.equal(closed.statusCode, 200);
-    assert.deepEqual(closed.json(), { state: 'closed' });
+    // With the state comes the statement, so that the device that holds the keys can check it before it deletes them.
+    assert.equal(closed.json().state, 'closed');
+    const { at, sig } = closed.json().closed;
+    assert.ok(isClosingValid({ account: ana.id, closedAt: at, sig }, toB64u(ana.signing.publicKey)));
+    assert.equal(isClosingValid({ account: ana.id, closedAt: at + 1, sig }, toB64u(ana.signing.publicKey)), false);
 
     // An id that the server holds no account for, as after its database was emptied, and a text that is no id.
     assert.deepEqual(await refusal(state(toB64u(randomBytes(16)))), [404, 'not_found']);

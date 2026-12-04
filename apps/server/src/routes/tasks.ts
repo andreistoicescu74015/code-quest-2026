@@ -43,7 +43,7 @@ const REFUSALS = {
   stale_head: [409, 'The task has changed. Synchronize and try again.'],
   task_full: [409, 'The task holds as many events as a task can.'],
   grant_mismatch: [422, 'The wrapped keys are not exactly for the recipients that the event names.'],
-  recipient_closed: [422, 'A wrapped key is for an account that is closed.'],
+  recipient_closed: [422, 'A recipient of the event is an account that is closed.'],
 } as const;
 
 function toEvent(row: EventRow): StoredEvent {
