@@ -1,35 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { accountIdOf, eventHash, newSigningKeyPair, NO_PREVIOUS_EVENT, randomBytes, readTask, sealEvent, toB64u, whyNotHandOver } from '../src/index.ts';
-import type { Body, Envelope, KeyPair } from '../src/index.ts';
-
-type Person = { id: string; signing: KeyPair; signPub: string };
-
-function person(): Person {
-  const signing = newSigningKeyPair();
-  return { id: accountIdOf(signing.publicKey), signing, signPub: toB64u(signing.publicKey) };
-}
-
-/** A task with a few people around it, and a way to append events to it one after another. */
-function scenario() {
-  const people = { x: person(), y: person(), z: person(), t: person(), u: person(), v: person(), stranger: person() };
-  const keys = new Map(Object.values(people).map((one) => [one.id, one.signPub]));
-  const taskId = toB64u(randomBytes(16));
-  const taskKey = randomBytes(32);
-  const events: Envelope[] = [];
-  let time = 1_796_390_000_000;
-
-  const append = (author: Person, recipients: string[], body: Body): void => {
-    const prev = events.length === 0 ? NO_PREVIOUS_EVENT : eventHash(events[events.length - 1]);
-    events.push(sealEvent({ taskId, seq: events.length, prev, author: author.id, createdAt: time++, recipients }, body, taskKey, author.signing.secretKey));
-  };
-  const handOver = (from: Person, to: Person): void => append(from, [to.id], { type: 'handover', target: { kind: 'account', id: to.id } });
-  const read = () => readTask(taskId, events, taskKey, (id) => keys.get(id));
-
-  append(people.x, [people.x.id], { type: 'create', title: 'Raportul trimestrial', description: '', deadline: 1_796_500_000_000 });
-  return { ...people, append, handOver, read };
-}
+import { whyNotHandOver } from '../src/index.ts';
+import { scenario } from './scenario.ts';
 
 test('the example from the brief: X assigns to Y, Y delegates to Z and to T', () => {
   const s = scenario();

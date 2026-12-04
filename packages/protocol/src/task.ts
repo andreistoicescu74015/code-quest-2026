@@ -5,7 +5,7 @@
 // intact event asked for something the rules of a task forbid: it is left out and reading goes on.
 
 import { eventHash, isEnvelopeSigned, NO_PREVIOUS_EVENT, openEvent } from './event.ts';
-import type { Body, Envelope, HandoverBody } from './schemas.ts';
+import type { Body, CompleteBody, Envelope, HandoverBody } from './schemas.ts';
 
 /** A task can be delegated this many times in total, across all the branches of its chain. */
 export const MOST_DELEGATIONS = 3;
@@ -20,7 +20,8 @@ export type Rejection =
   | 'not_a_participant'
   | 'no_recipients'
   | 'already_participant'
-  | 'limit_reached';
+  | 'limit_reached'
+  | 'already_completed';
 
 export type HistoryItem = {
   seq: number;
@@ -53,7 +54,9 @@ export type TaskView = {
   deadline: number;
   creator: string;
   createdAt: number;
-  status: 'created' | 'assigned';
+  status: 'created' | 'assigned' | 'completed';
+  /** The event that ended the task: who wrote it, when, and the note they left. */
+  completion: { seq: number; by: string; at: number; note: string } | null;
   /** The creator and every account that received the task through a valid hand-over. */
   participants: string[];
   /** The participants who have the task now: they received it and did not hand it over. */
@@ -85,15 +88,28 @@ function checkIntegrity(
   return null;
 }
 
+/** The rule that would stop an account from completing the task, or null. A completed task takes no further change. */
+export function whyNotComplete(view: TaskView, author: string): Rejection | null {
+  if (!view.participants.includes(author)) return 'not_a_participant';
+  if (view.completion) return 'already_completed';
+  return null;
+}
+
+/** Whether the creator has assigned the task. Every hand-over after the assignment is a delegation. */
+function isAssigned(view: TaskView): boolean {
+  return view.handovers.some((handover) => !handover.rejected);
+}
+
 /**
  * The rule that would stop an account from handing the task over to these recipients, or null.
  * The interface asks before it offers the action, and readTask asks for every hand-over it reads.
  */
 export function whyNotHandOver(view: TaskView, author: string, recipients: string[]): Rejection | null {
-  if (!view.participants.includes(author)) return 'not_a_participant';
+  const closed = whyNotComplete(view, author);
+  if (closed) return closed;
   if (recipients.length === 0) return 'no_recipients';
   if (recipients.some((recipient) => view.participants.includes(recipient))) return 'already_participant';
-  if (view.status !== 'created' && view.delegationsUsed >= MOST_DELEGATIONS) return 'limit_reached';
+  if (isAssigned(view) && view.delegationsUsed >= MOST_DELEGATIONS) return 'limit_reached';
   return null;
 }
 
@@ -114,7 +130,7 @@ function applyHandover(view: TaskView, envelope: Envelope, body: HandoverBody): 
   // A hand-over to an account gives the key to that account and to nobody else.
   if (!rejected && (envelope.recipients.length !== 1 || envelope.recipients[0] !== body.target.id)) rejected = 'wrong_recipients';
 
-  const kind = view.status === 'created' ? 'assignment' : 'delegation';
+  const kind = isAssigned(view) ? 'delegation' : 'assignment';
   view.handovers.push({ seq: envelope.seq, from: envelope.author, target: body.target, recipients: envelope.recipients, at: envelope.createdAt, kind, rejected });
   if (rejected) return rejected;
 
@@ -124,36 +140,57 @@ function applyHandover(view: TaskView, envelope: Envelope, body: HandoverBody): 
   return null;
 }
 
+function applyComplete(view: TaskView, envelope: Envelope, body: CompleteBody): Rejection | null {
+  const rejected = whyNotComplete(view, envelope.author);
+  if (rejected) return rejected;
+  // A completion gives the task to nobody.
+  if (envelope.recipients.length !== 0) return 'wrong_recipients';
+  view.status = 'completed';
+  view.completion = { seq: envelope.seq, by: envelope.author, at: envelope.createdAt, note: body.note ?? '' };
+  return null;
+}
+
 /**
  * Reads the events of a task and computes its state.
  * `signPubOf` gives the signing key of an account whose key bundle the caller has already verified.
+ *
+ * With `previous`, the state computed from the events read so far, `envelopes` holds only the
+ * events that follow them. The reading goes on from there, so each event is verified once.
  */
 export function readTask(
   taskId: string,
   envelopes: Envelope[],
   taskKey: Uint8Array,
   signPubOf: (accountId: string) => string | undefined,
+  previous?: TaskView,
 ): TaskView {
-  const view: TaskView = {
-    taskId,
-    title: '',
-    description: '',
-    deadline: 0,
-    creator: '',
-    createdAt: 0,
-    status: 'created',
-    participants: [],
-    holders: [],
-    handovers: [],
-    delegationsUsed: 0,
-    history: [],
-    head: null,
-    damage: null,
-  };
+  // Nothing is read after the position where a history stopped being trusted.
+  if (previous?.damage) return previous;
 
-  let previousHash = NO_PREVIOUS_EVENT;
-  for (let position = 0; position < envelopes.length; position++) {
-    const envelope = envelopes[position];
+  const view: TaskView = previous
+    ? { ...previous, participants: [...previous.participants], handovers: [...previous.handovers], history: [...previous.history] }
+    : {
+        taskId,
+        title: '',
+        description: '',
+        deadline: 0,
+        creator: '',
+        createdAt: 0,
+        status: 'created',
+        completion: null,
+        participants: [],
+        holders: [],
+        handovers: [],
+        delegationsUsed: 0,
+        history: [],
+        head: null,
+        damage: null,
+      };
+
+  const start = view.head ? view.head.seq + 1 : 0;
+  let previousHash = view.head ? view.head.hash : NO_PREVIOUS_EVENT;
+  for (let position = start; position < start + envelopes.length; position++) {
+    const envelope = envelopes[position - start];
     let reason = checkIntegrity(envelope, taskId, position, previousHash, signPubOf);
     let body: Body | null = null;
     if (!reason) {
@@ -175,7 +212,8 @@ export function readTask(
     let rejected: Rejection | null;
     if (body.type === 'create') rejected = applyCreate(view, envelope, body);
     else if (view.creator === '') rejected = 'not_a_participant';
-    else rejected = applyHandover(view, envelope, body);
+    else if (body.type === 'handover') rejected = applyHandover(view, envelope, body);
+    else rejected = applyComplete(view, envelope, body);
     view.history.push({ seq: position, author: envelope.author, createdAt: envelope.createdAt, recipients: envelope.recipients, body, rejected });
   }
 

@@ -111,7 +111,26 @@ export const HandoverBody = z.strictObject({
   target: z.strictObject({ kind: z.literal('account'), id: AccountId }),
 });
 
-export const Body = z.discriminatedUnion('type', [CreateBody, HandoverBody]);
+export const NOTE_LENGTH = 2_000;
+
+/** A completion ends the task. Its author may leave a note for the other participants. */
+export const CompleteBody = z.strictObject({
+  type: z.literal('complete'),
+  note: z.string().max(NOTE_LENGTH).optional(),
+});
+
+export const Body = z.discriminatedUnion('type', [CreateBody, HandoverBody, CompleteBody]);
+
+// The real-time channel. It carries a signal and no task data.
+
+/** The first message of a client on the channel: the token of its session. */
+export const SocketAuth = z.strictObject({ type: z.literal('auth'), token: bytes(32) });
+
+/** What the server sends: `ready` once the session is accepted, `changed` when the account has something new to synchronize. */
+export const SocketMessage = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('ready') }),
+  z.strictObject({ type: z.literal('changed'), cursor: z.number().int().positive() }),
+]);
 
 export type Kind = z.infer<typeof Kind>;
 export type KeyBundle = z.infer<typeof KeyBundle>;
@@ -131,4 +150,7 @@ export type SyncedTask = z.infer<typeof SyncedTask>;
 export type SyncResponse = z.infer<typeof SyncResponse>;
 export type CreateBody = z.infer<typeof CreateBody>;
 export type HandoverBody = z.infer<typeof HandoverBody>;
+export type CompleteBody = z.infer<typeof CompleteBody>;
 export type Body = z.infer<typeof Body>;
+export type SocketAuth = z.infer<typeof SocketAuth>;
+export type SocketMessage = z.infer<typeof SocketMessage>;
