@@ -120,6 +120,7 @@ const ro = {
   'rejection.already_participant': 'destinatarul participă deja la task',
   'rejection.limit_reached': 'limita de 3 delegări a fost atinsă',
   'rejection.already_completed': 'task-ul e deja finalizat',
+  'rejection.bad_roster': 'lista de membri a grupului nu e semnată de liderul lui',
 
   'newTask.title': 'Task nou',
   'newTask.name': 'Titlu',
@@ -356,6 +357,7 @@ const en: Record<Key, string> = {
   'rejection.already_participant': 'the recipient already takes part in the task',
   'rejection.limit_reached': 'the limit of 3 delegations is reached',
   'rejection.already_completed': 'the task is already completed',
+  'rejection.bad_roster': 'the roster of the group is not signed by its leader',
 
   'newTask.title': 'New task',
   'newTask.name': 'Title',

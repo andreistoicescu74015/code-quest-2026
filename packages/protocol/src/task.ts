@@ -5,7 +5,8 @@
 // intact event asked for something the rules of a task forbid: it is left out and reading goes on.
 
 import { eventHash, isEnvelopeSigned, NO_PREVIOUS_EVENT, openEvent } from './event.ts';
-import type { Body, CompleteBody, Envelope, HandoverBody } from './schemas.ts';
+import { membersOf, whyRosterInvalid } from './roster.ts';
+import type { Body, CompleteBody, Envelope, HandoverBody, Roster } from './schemas.ts';
 
 /** A task can be delegated this many times in total, across all the branches of its chain. */
 export const MOST_DELEGATIONS = 3;
@@ -21,7 +22,8 @@ export type Rejection =
   | 'no_recipients'
   | 'already_participant'
   | 'limit_reached'
-  | 'already_completed';
+  | 'already_completed'
+  | 'bad_roster';
 
 export type HistoryItem = {
   seq: number;
@@ -125,10 +127,30 @@ function applyCreate(view: TaskView, envelope: Envelope, body: Extract<Body, { t
   return null;
 }
 
-function applyHandover(view: TaskView, envelope: Envelope, body: HandoverBody): Rejection | null {
-  let rejected = whyNotHandOver(view, envelope.author, envelope.recipients);
+/**
+ * The accounts that a hand-over to a group gives the task to: the members who do not take part yet,
+ * in the order of the roster, which is the order an envelope lists its recipients in.
+ */
+export function recipientsInGroup(view: TaskView, roster: Roster): string[] {
+  return membersOf(roster).filter((member) => !view.participants.includes(member));
+}
+
+/** What is wrong with the target of a hand-over, given the accounts its envelope gives the key to. */
+function whyNotThisTarget(view: TaskView, envelope: Envelope, target: HandoverBody['target'], signPubOf: (accountId: string) => string | undefined): Rejection | null {
   // A hand-over to an account gives the key to that account and to nobody else.
-  if (!rejected && (envelope.recipients.length !== 1 || envelope.recipients[0] !== body.target.id)) rejected = 'wrong_recipients';
+  if (target.kind === 'account') return envelope.recipients.length === 1 && envelope.recipients[0] === target.id ? null : 'wrong_recipients';
+
+  // A hand-over to a group shows the roster it used. Only the leader that the id of the group names can have signed it.
+  const { roster } = target.roster;
+  const leaderKey = signPubOf(roster.leader);
+  if (roster.groupId !== target.id || !leaderKey || whyRosterInvalid(target.roster, leaderKey)) return 'bad_roster';
+  // The key goes to every member who does not take part yet, and to nobody else.
+  const expected = recipientsInGroup(view, roster);
+  return expected.length === envelope.recipients.length && expected.every((member, i) => member === envelope.recipients[i]) ? null : 'wrong_recipients';
+}
+
+function applyHandover(view: TaskView, envelope: Envelope, body: HandoverBody, signPubOf: (accountId: string) => string | undefined): Rejection | null {
+  const rejected = whyNotHandOver(view, envelope.author, envelope.recipients) ?? whyNotThisTarget(view, envelope, body.target, signPubOf);
 
   const kind = isAssigned(view) ? 'delegation' : 'assignment';
   view.handovers.push({ seq: envelope.seq, from: envelope.author, target: body.target, recipients: envelope.recipients, at: envelope.createdAt, kind, rejected });
@@ -223,7 +245,7 @@ export function readTask(
     let rejected: Rejection | null;
     if (body.type === 'create') rejected = applyCreate(view, envelope, body);
     else if (view.creator === '') rejected = 'not_a_participant';
-    else if (body.type === 'handover') rejected = applyHandover(view, envelope, body);
+    else if (body.type === 'handover') rejected = applyHandover(view, envelope, body, signPubOf);
     else rejected = applyComplete(view, envelope, body);
     view.history.push({ seq: position, author: envelope.author, createdAt: envelope.createdAt, recipients: envelope.recipients, body, rejected });
   }

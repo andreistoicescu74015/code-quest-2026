@@ -117,7 +117,15 @@ export const Roster = z.strictObject({
 });
 
 export const SignedRoster = z.strictObject({ roster: Roster, sig: bytes(64) });
-export const GroupList = z.strictObject({ groups: z.array(SignedRoster) });
+
+/** What the server answers after it stored a roster. */
+export const GroupResponse = z.strictObject({ groupId: GroupId, version: z.number().int().min(1) });
+
+/**
+ * Every group, with the newest roster the server holds for it, and the key bundles of the accounts the
+ * rosters name: a client needs the key of each leader to check a roster, and the keys of the members to wrap for them.
+ */
+export const GroupList = z.strictObject({ groups: z.array(SignedRoster), accounts: z.array(Account) });
 
 // What is inside the encrypted body of an event. Only clients read these.
 
@@ -131,10 +139,17 @@ export const CreateBody = z.strictObject({
   deadline: Timestamp,
 });
 
-/** A hand-over names its target. The accounts that receive the key are in the signed envelope. */
+/**
+ * A hand-over names its target. The accounts that receive the key are in the signed envelope.
+ * A hand-over to a group carries the roster that its author used, so that every reader, now and later,
+ * can check who the members of the group were at that moment.
+ */
 export const HandoverBody = z.strictObject({
   type: z.literal('handover'),
-  target: z.strictObject({ kind: z.literal('account'), id: AccountId }),
+  target: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('account'), id: AccountId }),
+    z.strictObject({ kind: z.literal('group'), id: GroupId, roster: SignedRoster }),
+  ]),
 });
 
 export const NOTE_LENGTH = 2_000;
@@ -177,6 +192,7 @@ export type SyncResponse = z.infer<typeof SyncResponse>;
 export type Role = z.infer<typeof Role>;
 export type Roster = z.infer<typeof Roster>;
 export type SignedRoster = z.infer<typeof SignedRoster>;
+export type GroupResponse = z.infer<typeof GroupResponse>;
 export type GroupList = z.infer<typeof GroupList>;
 export type CreateBody = z.infer<typeof CreateBody>;
 export type HandoverBody = z.infer<typeof HandoverBody>;
