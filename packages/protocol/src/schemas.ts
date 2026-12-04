@@ -93,6 +93,29 @@ export const SyncResponse = z.strictObject({
   accounts: z.array(Account),
 });
 
+// Groups
+
+export const GroupId = bytes(16);
+export const GroupName = z.string().trim().min(1).max(60);
+export const Role = z.enum(['leader', 'member']);
+
+/**
+ * Who is in a group, in one version of it. The id of the group is made from the id of the leader
+ * and the salt, so only the leader can sign a roster for it.
+ */
+export const Roster = z.strictObject({
+  groupId: GroupId,
+  salt: bytes(16),
+  version: z.number().int().min(1),
+  leader: AccountId,
+  name: GroupName,
+  /** Pairs of account id and role, sorted by id. A hand-over to the group gives the key of the task to each of them. */
+  members: z.array(z.tuple([AccountId, Role])).min(1).max(MOST_RECIPIENTS),
+});
+
+export const SignedRoster = z.strictObject({ roster: Roster, sig: bytes(64) });
+export const GroupList = z.strictObject({ groups: z.array(SignedRoster) });
+
 // What is inside the encrypted body of an event. Only clients read these.
 
 export const TITLE_LENGTH = 200;
@@ -148,6 +171,10 @@ export type AppendResponse = z.infer<typeof AppendResponse>;
 export type StoredEvent = z.infer<typeof StoredEvent>;
 export type SyncedTask = z.infer<typeof SyncedTask>;
 export type SyncResponse = z.infer<typeof SyncResponse>;
+export type Role = z.infer<typeof Role>;
+export type Roster = z.infer<typeof Roster>;
+export type SignedRoster = z.infer<typeof SignedRoster>;
+export type GroupList = z.infer<typeof GroupList>;
 export type CreateBody = z.infer<typeof CreateBody>;
 export type HandoverBody = z.infer<typeof HandoverBody>;
 export type CompleteBody = z.infer<typeof CompleteBody>;
