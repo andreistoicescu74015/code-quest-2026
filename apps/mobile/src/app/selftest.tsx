@@ -5,13 +5,17 @@
 import { randomBytes, runSelfTest, toB64u } from '@cq/protocol';
 import type { SelfTestResult } from '@cq/protocol';
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Banner } from '@/components/Banner';
+import { Button } from '@/components/Button';
 import { t } from '@/i18n/strings';
 import type { StringKey } from '@/i18n/strings';
 import { apiUrl, socketUrl } from '@/lib/config';
+import { forgetDevice } from '@/lib/device';
+import { useSession } from '@/lib/session';
 import { getSecret, setSecret } from '@/platform/keystore';
-import { Radius, Spacing, TOUCH_TARGET, Type, useTheme } from '@/theme';
+import { Radius, Spacing, Type, useTheme } from '@/theme';
 
 type Outcome = 'pass' | 'fail' | 'wait';
 type Row = { label: string; outcome?: Outcome; detail: string };
@@ -92,6 +96,8 @@ function socketRow(state: SocketState): Row {
 
 export default function SelfTestScreen() {
   const theme = useTheme();
+  const { logout } = useSession();
+  const [forget, setForget] = useState<'idle' | 'confirm' | 'done'>('idle');
   const [run, setRun] = useState(0);
   const [crypto, setCrypto] = useState<Row[] | null>(null);
   const [storage, setStorage] = useState<Row[] | null>(null);
@@ -183,13 +189,20 @@ export default function SelfTestScreen() {
         </View>
       ))}
 
-      <Pressable
-        accessibilityRole="button"
-        android_ripple={{ color: theme.onPrimary }}
-        onPress={() => setRun(run + 1)}
-        style={[styles.button, { backgroundColor: theme.primary }]}>
-        <Text style={[Type.label, { color: theme.onPrimary }]}>{t('selftest.runAgain')}</Text>
-      </Pressable>
+      <Button label={t('selftest.runAgain')} onPress={() => setRun(run + 1)} />
+
+      {/* For the demo: a device forgets its accounts, so that the cast can be registered again from nothing. */}
+      {forget === 'done' && <Banner kind="info" text={t('selftest.forget.done')} />}
+      <Button
+        kind="danger"
+        label={t(forget === 'confirm' ? 'selftest.forget.confirm' : 'selftest.forget')}
+        onPress={async () => {
+          if (forget !== 'confirm') return setForget('confirm');
+          await logout();
+          await forgetDevice();
+          setForget('done');
+        }}
+      />
     </ScrollView>
   );
 }
@@ -201,11 +214,4 @@ const styles = StyleSheet.create({
   rowHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
   rowLabel: { flex: 1 },
   outcome: { borderRadius: Radius.label, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half, overflow: 'hidden' },
-  button: {
-    minHeight: TOUCH_TARGET,
-    borderRadius: Radius.control,
-    paddingHorizontal: Spacing.six,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });
