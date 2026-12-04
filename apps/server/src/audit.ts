@@ -4,7 +4,7 @@
 
 import { createHmac } from 'node:crypto';
 
-import { GroupId, TaskId } from '@cq/protocol';
+import { AccountId, GroupId, TaskId } from '@cq/protocol';
 import type { ErrorResponse } from '@cq/protocol';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
@@ -59,6 +59,7 @@ const ACTIONS: Record<string, string | undefined> = {
   'POST /v1/auth/register': 'auth.register',
   'POST /v1/auth/login': 'auth.login',
   'POST /v1/auth/logout': 'auth.logout',
+  'POST /v1/accounts/close': 'account.close',
   'POST /v1/tasks': 'task.create',
   'POST /v1/tasks/:id/events': 'task.append',
   'POST /v1/groups': 'group.create',
@@ -66,18 +67,21 @@ const ACTIONS: Record<string, string | undefined> = {
 };
 
 /**
- * What a request was about: the task of a task route, the group of a group route, and for a registration or a login
- * the account that the user name belongs to, when there is one. Only ids reach the log. The user name is looked up and not written.
- * The id of a task or of a group is written only when it has the form of one, because a request that fails validation can carry any text in its place.
+ * What a request was about: the task of a task route, the group of a group route, the account that a closing statement names,
+ * and for a registration or a login the account that the user name belongs to, when there is one. Only ids reach the log.
+ * The user name is looked up and not written. The id of a task, of a group or of an account is written only when it has
+ * the form of one, because a request that fails validation can carry any text in its place.
  */
 function targetOf(db: Db, action: string, request: FastifyRequest): string | null {
-  const body = request.body as { username?: unknown; bundle?: { username?: unknown }; event?: { taskId?: unknown }; roster?: { groupId?: unknown } } | null | undefined;
+  const body = request.body as { username?: unknown; bundle?: { username?: unknown }; account?: unknown; event?: { taskId?: unknown }; roster?: { groupId?: unknown } } | null | undefined;
   const accountNamed = (name: unknown): string | null => (typeof name === 'string' ? (accountByUsername(db, name)?.id ?? null) : null);
+  const accountId = (id: unknown): string | null => (AccountId.safeParse(id).success ? (id as string) : null);
   const taskId = (id: unknown): string | null => (TaskId.safeParse(id).success ? (id as string) : null);
   const groupId = (id: unknown): string | null => (GroupId.safeParse(id).success ? (id as string) : null);
 
   if (action === 'auth.register') return accountNamed(body?.bundle?.username);
   if (action === 'auth.login') return accountNamed(body?.username);
+  if (action === 'account.close') return accountId(body?.account);
   if (action === 'task.create') return taskId(body?.event?.taskId);
   if (action === 'task.append') return taskId((request.params as { id?: unknown }).id);
   if (action === 'group.create') return groupId(body?.roster?.groupId);

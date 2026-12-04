@@ -9,7 +9,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import { accountOfRequest } from '../auth.ts';
-import { accountById, accountsByIds, allGroups, groupById, insertGroup, replaceRoster } from '../db.ts';
+import { accountById, accountsByIds, allGroups, closingOf, groupById, insertGroup, replaceRoster } from '../db.ts';
 import type { AccountRow, Db, GroupMember, GroupRow } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { toAccount } from './auth.ts';
@@ -40,6 +40,11 @@ export function groupRoutes(app: FastifyInstance, db: Db): void {
     if (!membersOf(roster).every((id) => accountById(db, id))) throw new ApiError(422, 'unknown_member', 'A member of the roster is not a registered account.');
   }
 
+  /** A hand-over to a group wraps the key of the task for every member, and nobody holds the private key of a closed account. */
+  function refuseClosedMembers(roster: Roster): void {
+    if (membersOf(roster).some((id) => closingOf(db, id))) throw new ApiError(422, 'closed_member', 'A member of the roster is a closed account.');
+  }
+
   routes.post(
     '/v1/groups',
     {
@@ -57,6 +62,7 @@ export function groupRoutes(app: FastifyInstance, db: Db): void {
       refuseUnlessSigned(request.body, account);
       if (roster.version !== 1) throw new ApiError(422, 'invalid_input', 'A group is created by version 1 of its roster.');
       refuseUnknownMembers(roster);
+      refuseClosedMembers(roster);
 
       const { group, members } = toRows(request.body);
       if (!insertGroup(db, group, members)) throw new ApiError(409, 'group_exists', 'Another group already has this id.');
@@ -85,6 +91,7 @@ export function groupRoutes(app: FastifyInstance, db: Db): void {
       // The key is the one of the leader of the stored group. A roster that names another leader does not verify with it.
       refuseUnlessSigned(request.body, account);
       refuseUnknownMembers(roster);
+      refuseClosedMembers(roster);
 
       const { group, members } = toRows(request.body);
       if (!replaceRoster(db, group, members)) throw new ApiError(409, 'stale_version', 'The roster is not the next version of the stored one. Read the groups and try again.');
@@ -101,7 +108,7 @@ export function groupRoutes(app: FastifyInstance, db: Db): void {
       // The client needs the key of each leader to check a roster, and the keys of the members to wrap a task key for them.
       // The leader of a group is one of its members.
       const named = new Set(groups.flatMap((group) => membersOf(group.roster)));
-      return { groups, accounts: accountsByIds(db, [...named]).map(toAccount) };
+      return { groups, accounts: accountsByIds(db, [...named]).map((row) => toAccount(db, row)) };
     },
   );
 }

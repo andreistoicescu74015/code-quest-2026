@@ -22,12 +22,16 @@ import { z } from 'zod';
 
 import { accountOfRequest, hashAuthKey, newToken, sameHash, SESSION_LIFETIME_MS, tokenHash } from '../auth.ts';
 import type { Challenges } from '../auth.ts';
-import { accountByUsername, deleteSession, insertAccount, insertSession } from '../db.ts';
+import { accountByUsername, closingOf, deleteSession, insertAccount, insertSession } from '../db.ts';
 import type { AccountRow, Db } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
-/** An account as the API returns it: its signed key bundle and its id. */
-export function toAccount(row: AccountRow): Account {
+/**
+ * An account as the API returns it: its signed key bundle, its id, and, when it is closed, the time and the signature
+ * of its closing statement. Every answer that holds an account is made here, so a closed account is marked in all of them.
+ */
+export function toAccount(db: Db, row: AccountRow): Account {
+  const closing = closingOf(db, row.id);
   return {
     id: row.id,
     username: row.username,
@@ -37,6 +41,7 @@ export function toAccount(row: AccountRow): Account {
     boxPub: toB64u(row.box_pub),
     createdAt: row.keys_created_at,
     sig: toB64u(row.keys_sig),
+    ...(closing ? { closed: { at: closing.closed_at, sig: toB64u(closing.sig) } } : {}),
   };
 }
 
@@ -44,7 +49,7 @@ function openSession(db: Db, account: AccountRow): { token: string; account: Acc
   const token = newToken();
   const now = Date.now();
   insertSession(db, tokenHash(token), account.id, now, now + SESSION_LIFETIME_MS);
-  return { token, account: toAccount(account) };
+  return { token, account: toAccount(db, account) };
 }
 
 export function authRoutes(app: FastifyInstance, db: Db, challenges: Challenges): void {
@@ -105,7 +110,7 @@ export function authRoutes(app: FastifyInstance, db: Db, challenges: Challenges)
         tags: ['auth'],
         summary: 'Open a session with the password and a signature of the device',
         body: LoginRequest,
-        response: { 200: SessionResponse, 401: ErrorResponse },
+        response: { 200: SessionResponse, 401: ErrorResponse, 403: ErrorResponse },
       },
     },
     async (request) => {
@@ -120,6 +125,8 @@ export function authRoutes(app: FastifyInstance, db: Db, challenges: Challenges)
       if (!isLoginSignatureValid(username, challenge, sig, toB64u(account.sign_pub))) throw refused;
       const hash = await hashAuthKey(Buffer.from(fromB64u(authKey)), account.auth_salt);
       if (!sameHash(hash, account.auth_hash)) throw refused;
+      // Said only after both proofs, so that a request without the key and the password of the account learns nothing from the answer.
+      if (closingOf(db, account.id)) throw new ApiError(403, 'account_closed', 'This account is closed.');
       return openSession(db, account);
     },
   );
@@ -137,6 +144,6 @@ export function authRoutes(app: FastifyInstance, db: Db, challenges: Challenges)
   routes.get(
     '/v1/me',
     { schema: { tags: ['auth'], summary: 'The account of the session', response: { 200: Account, 401: ErrorResponse } } },
-    async (request) => toAccount(accountOfRequest(db, request.headers.authorization, Date.now())),
+    async (request) => toAccount(db, accountOfRequest(db, request.headers.authorization, Date.now())),
   );
 }

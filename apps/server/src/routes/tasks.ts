@@ -1,6 +1,7 @@
 // Tasks: storing the events that clients send, and handing out what is new.
 // The body of an event is ciphertext here. What the server checks is who sent it,
-// that it is signed, that it continues the chain, and that the wrapped keys match the signed recipients.
+// that it is signed, that it continues the chain, that the wrapped keys match the signed recipients,
+// and that none of them is for a closed account.
 
 import {
   AppendRequest,
@@ -42,6 +43,7 @@ const REFUSALS = {
   stale_head: [409, 'The task has changed. Synchronize and try again.'],
   task_full: [409, 'The task holds as many events as a task can.'],
   grant_mismatch: [422, 'The wrapped keys are not exactly for the recipients that the event names.'],
+  recipient_closed: [422, 'A wrapped key is for an account that is closed.'],
 } as const;
 
 function toEvent(row: EventRow): StoredEvent {
@@ -148,7 +150,7 @@ export function taskRoutes(app: FastifyInstance, db: Db, hub: Hub): void {
       }));
       // The client needs the keys of everyone these events name, to verify signatures and to draw the chain.
       const named = new Set(tasks.flatMap((task) => task.events.flatMap((event) => [event.author, ...event.recipients])));
-      return { cursor: changes.cursor, tasks, accounts: accountsByIds(db, [...named]).map(toAccount) };
+      return { cursor: changes.cursor, tasks, accounts: accountsByIds(db, [...named]).map((row) => toAccount(db, row)) };
     },
   );
 }

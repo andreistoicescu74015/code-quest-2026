@@ -12,6 +12,7 @@ export type Db = Database.Database;
 /**
  * Version 5 changed the format of the stored keys: the public encryption key of an account and a wrapped
  * task key have other lengths than before. A database written by an older version cannot be read by this one.
+ * A table that is only added leaves the version as it is: a database from before it gets the table when it is opened.
  */
 const SCHEMA_VERSION = '5';
 
@@ -33,6 +34,12 @@ const SCHEMA = `
     auth_salt BLOB NOT NULL,
     auth_hash BLOB NOT NULL,
     created_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS account_closing (
+    account_id TEXT PRIMARY KEY REFERENCES account (id),
+    closed_at INTEGER NOT NULL,
+    sig BLOB NOT NULL
   ) STRICT;
 
   CREATE TABLE IF NOT EXISTS session (
@@ -225,6 +232,24 @@ export function deleteSession(db: Db, tokenHash: Buffer): void {
   db.prepare('DELETE FROM session WHERE token_hash = ?').run(tokenHash);
 }
 
+// Closed accounts. A closing adds a row to account_closing and leaves the row of the account as it is, with its
+// keys and its user name: the events that the account signed still have to verify, and its name stays taken.
+
+export type ClosingRow = { account_id: string; closed_at: number; sig: Buffer };
+
+/** The closing statement of an account, when the account is closed. */
+export function closingOf(db: Db, accountId: string): ClosingRow | undefined {
+  return db.prepare('SELECT * FROM account_closing WHERE account_id = ?').get(accountId) as ClosingRow | undefined;
+}
+
+/** Stores the closing statement of an account and ends every session it has, in one transaction. */
+export function closeAccount(db: Db, closing: ClosingRow): void {
+  db.transaction(() => {
+    db.prepare('INSERT INTO account_closing (account_id, closed_at, sig) VALUES (@account_id, @closed_at, @sig)').run(closing);
+    db.prepare('DELETE FROM session WHERE account_id = ?').run(closing.account_id);
+  })();
+}
+
 // Tasks. The server stores the events of a task without being able to read their bodies.
 
 export type EventRow = {
@@ -248,7 +273,7 @@ export type NewGrant = { account_id: string; wrap: Buffer };
 
 export type AppendOutcome =
   | { outcome: 'stored' | 'repeated'; changeId: number }
-  | { outcome: 'task_exists' | 'not_found' | 'not_reader' | 'stale_head' | 'task_full' | 'grant_mismatch' };
+  | { outcome: 'task_exists' | 'not_found' | 'not_reader' | 'stale_head' | 'task_full' | 'grant_mismatch' | 'recipient_closed' };
 
 /**
  * Stores an event at the end of the chain of its task, with the wrapped keys it brings.
@@ -281,6 +306,8 @@ export function appendEvent(db: Db, event: NewEvent, grants: NewGrant[], mostEve
     const known = (id: string): boolean => db.prepare('SELECT 1 FROM account WHERE id = ?').get(id) !== undefined;
     if (granted.length !== needed.length || new Set(granted).size !== granted.length) return { outcome: 'grant_mismatch' };
     if (!granted.every((id) => needed.includes(id)) || !event.recipients.every(known)) return { outcome: 'grant_mismatch' };
+    // No new key is wrapped for a closed account: its device deleted the private key that would open it.
+    if (granted.some((id) => closingOf(db, id))) return { outcome: 'recipient_closed' };
 
     if (event.seq === 0) {
       db.prepare('INSERT INTO task (id, creator_id, created_at, head_seq, head_hash) VALUES (?, ?, ?, ?, ?)').run(event.task_id, event.author_id, now, 0, event.hash);
