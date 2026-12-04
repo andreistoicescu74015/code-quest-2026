@@ -1,6 +1,6 @@
 import { AccountList, isAccountValid, MOST_DELEGATIONS, whyNotHandOver } from '@cq/protocol';
 import type { Account } from '@cq/protocol';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -11,6 +11,7 @@ import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { errorText, t } from '@/i18n/strings';
 import { ApiFailure, call } from '@/lib/api';
+import { useGoBack } from '@/lib/back';
 import { addLogEntry } from '@/lib/log';
 import { withSession } from '@/lib/session';
 import { useTasks } from '@/lib/tasks';
@@ -19,7 +20,7 @@ import { Spacing, Type, useTheme } from '@/theme';
 // Handing a task over: pick the account that receives it, see what the rules say, confirm.
 export default withSession(function HandOverScreen({ session }) {
   const theme = useTheme();
-  const router = useRouter();
+  const goBack = useGoBack();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { tasks, handOver } = useTasks();
   const task = tasks.find((candidate) => candidate.taskId === id);
@@ -70,7 +71,7 @@ export default withSession(function HandOverScreen({ session }) {
     setError(null);
     try {
       await handOver(task.taskId, chosen);
-      router.back();
+      goBack();
     } catch (failure) {
       setError(errorText(failure instanceof ApiFailure ? failure.code : 'unknown'));
       setBusy(false);

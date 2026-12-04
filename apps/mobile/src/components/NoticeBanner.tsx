@@ -35,7 +35,8 @@ export function NoticeBanner() {
       onPress={() => {
         markRead(banner.id);
         dismissBanner();
-        router.push(`/task/${banner.taskId}`);
+        // Not a push: when this task is the screen that is open, a push would put a second copy on top, and the arrow would lead from one copy to the other.
+        router.navigate(`/task/${banner.taskId}`);
       }}
       style={[styles.banner, { bottom: insets.bottom + Spacing.four, backgroundColor: theme.primary }]}>
       {/* The title may appear here, unlike in the system notification: this text is seen only inside the application. */}

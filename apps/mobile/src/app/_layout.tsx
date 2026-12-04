@@ -2,11 +2,15 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
 
+import { BackArrow } from '@/components/BackArrow';
 import { NoticeBanner } from '@/components/NoticeBanner';
 import { t } from '@/i18n/strings';
 import { SessionProvider, useSession } from '@/lib/session';
 import { TasksProvider } from '@/lib/tasks';
 import { useTheme } from '@/theme';
+
+/** For the two screens that come first, with an account and without one: there is nothing to go back to, so they have no arrow. */
+const NO_ARROW = { headerLeft: () => null, headerBackVisible: false };
 
 function Screens() {
   const theme = useTheme();
@@ -21,9 +25,12 @@ function Screens() {
         headerStyle: { backgroundColor: theme.surface },
         headerTintColor: theme.text,
         contentStyle: { backgroundColor: theme.background },
+        // Every screen has the arrow, also a screen that is added later. The arrow that the stack draws
+        // by itself is not used: it is missing whenever the screen has no other screen under it.
+        headerLeft: () => <BackArrow />,
       }}>
       <Stack.Protected guard={loggedIn}>
-        <Stack.Screen name="index" options={{ title: t('tasks.title') }} />
+        <Stack.Screen name="index" options={{ title: t('tasks.title'), ...NO_ARROW }} />
         <Stack.Screen name="task/new" options={{ title: t('newTask.title') }} />
         <Stack.Screen name="task/[id]" options={{ title: t('task.title') }} />
         <Stack.Screen name="task/handover/[id]" options={{ title: t('handover.title') }} />
@@ -34,7 +41,7 @@ function Screens() {
         <Stack.Screen name="log" options={{ title: t('log.title') }} />
       </Stack.Protected>
       <Stack.Protected guard={!loggedIn}>
-        <Stack.Screen name="login" options={{ title: t('login.title') }} />
+        <Stack.Screen name="login" options={{ title: t('login.title'), ...NO_ARROW }} />
         <Stack.Screen name="register" options={{ title: t('register.title') }} />
       </Stack.Protected>
       <Stack.Screen name="selftest" options={{ title: t('selftest.title') }} />

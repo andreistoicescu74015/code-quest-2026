@@ -1,5 +1,4 @@
 import { Username } from '@cq/protocol';
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { Banner } from '@/components/Banner';
@@ -8,12 +7,13 @@ import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { errorText, t } from '@/i18n/strings';
 import { ApiFailure } from '@/lib/api';
+import { useGoBack } from '@/lib/back';
 import { useSession } from '@/lib/session';
 
 const SHORTEST_PASSWORD = 8;
 
 export default function RegisterScreen() {
-  const router = useRouter();
+  const goBack = useGoBack();
   const { register } = useSession();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -66,7 +66,7 @@ export default function RegisterScreen() {
       />
       <Banner kind="info" text={t('register.keysNote')} />
       <Button label={t('register.submit')} onPress={submit} loading={busy} />
-      <Button label={t('register.toLogin')} onPress={() => router.back()} kind="text" />
+      <Button label={t('register.toLogin')} onPress={goBack} kind="text" />
     </Screen>
   );
 }
