@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
+import { Chain } from '@/components/Chain';
 import { Screen } from '@/components/Screen';
 import { nameOf, TaskCard } from '@/components/TaskCard';
 import { TextField } from '@/components/TextField';
@@ -76,6 +77,9 @@ export default withSession(function TaskScreen({ session }) {
           })}
         />
       )}
+
+      {/* A task that cannot be read has no chain to draw. */}
+      {task.creator !== '' && <Chain task={task} accounts={accounts} name={name} />}
 
       <TaskCard task={task} accounts={accounts} myId={myId} />
 

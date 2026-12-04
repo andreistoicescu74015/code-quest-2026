@@ -55,7 +55,6 @@ const ro = {
 
   'task.title': 'Task',
   'task.deadline': 'Termen: {time}',
-  'task.createdBy': 'Creat de {name}, {time}',
   'task.completedBy': 'Finalizat de {name}, {time}',
   'task.you': 'tu',
   'task.description': 'Descriere',
@@ -83,6 +82,18 @@ const ro = {
   'task.complete.cancel': 'Renunță',
   'task.completion': 'Finalizare',
   'task.completion.noNote': 'Fără notă.',
+
+  'chain.title': 'Lanț',
+  'chain.here': 'Acum aici',
+  'chain.rejected': 'Respinsă',
+  'chain.created': 'A creat task-ul, {time}',
+  'chain.assigned': 'Alocat de {name}, {time}',
+  'chain.delegated': 'Delegat de {name}, {time}',
+  'chain.refused': 'De la {name}, {time}: {reason}',
+  'chain.agent': 'agent AI',
+  'chain.counter': '{used}/{most}',
+  'chain.more': '+{count}',
+  'chain.words.rejected': '{name} a predat task-ul către {target}, iar predarea a fost respinsă: {reason}',
 
   'handover.title': 'Predă task-ul',
   'handover.info.assign': 'Prima alocare, făcută de creator, nu consumă nicio delegare.',
@@ -275,7 +286,6 @@ const en: Record<Key, string> = {
 
   'task.title': 'Task',
   'task.deadline': 'Deadline: {time}',
-  'task.createdBy': 'Created by {name}, {time}',
   'task.completedBy': 'Completed by {name}, {time}',
   'task.you': 'you',
   'task.description': 'Description',
@@ -303,6 +313,18 @@ const en: Record<Key, string> = {
   'task.complete.cancel': 'Cancel',
   'task.completion': 'Completion',
   'task.completion.noNote': 'No note.',
+
+  'chain.title': 'Chain',
+  'chain.here': 'Here now',
+  'chain.rejected': 'Rejected',
+  'chain.created': 'Created the task, {time}',
+  'chain.assigned': 'Assigned by {name}, {time}',
+  'chain.delegated': 'Delegated by {name}, {time}',
+  'chain.refused': 'From {name}, {time}: {reason}',
+  'chain.agent': 'AI agent',
+  'chain.counter': '{used}/{most}',
+  'chain.more': '+{count}',
+  'chain.words.rejected': '{name} handed the task over to {target}, and the hand-over was rejected: {reason}',
 
   'handover.title': 'Hand the task over',
   'handover.info.assign': 'The first assignment, made by the creator, uses no delegation.',

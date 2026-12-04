@@ -1,7 +1,8 @@
-import { MOST_DELEGATIONS } from '@cq/protocol';
 import type { Account, TaskView } from '@cq/protocol';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { chainWords } from '@/components/Chain';
+import { ChainStrip } from '@/components/ChainStrip';
 import { StatusLabel } from '@/components/StatusLabel';
 import { t } from '@/i18n/strings';
 import { formatDateTime } from '@/lib/format';
@@ -20,25 +21,32 @@ export function nameOf(accountId: string, accounts: Record<string, Account>, myI
   return accountId === myId ? `${name} (${t('task.you')})` : name;
 }
 
-/** A task as a card: what it is, when it is due, where it stands, who has it, who made it and who completed it. */
+/**
+ * A task as a card: what it is, when it is due, where it stands, who has it and who completed it.
+ * The card of the list, the one that opens the task, also shows the chain of the task as a strip.
+ */
 export function TaskCard({ task, accounts, myId, onPress }: Props) {
   const theme = useTheme();
   const unreadable = task.creator === '';
   // A completed task has no deadline left to miss.
   const overdue = !unreadable && task.completion === null && task.deadline < Date.now();
+  const deadline = t('task.deadline', { time: formatDateTime(task.deadline) });
+  const status = t(`status.${task.status}`);
 
   const content = (
     <>
-      <Text style={[Type.subtitle, { color: theme.text }]}>{unreadable ? task.taskId.slice(0, 8) : task.title}</Text>
-      {!unreadable && (
-        <Text style={[Type.small, { color: overdue ? theme.warning : theme.textSecondary }]}>
-          {t('task.deadline', { time: formatDateTime(task.deadline) })}
-        </Text>
+      {/* On the task screen the card has no strip, because the tree of the chain stands right above it. */}
+      {onPress && !unreadable && (
+        <View style={styles.strip}>
+          <ChainStrip task={task} accounts={accounts} />
+        </View>
       )}
+      <Text style={[Type.subtitle, { color: theme.text }]}>{unreadable ? task.taskId.slice(0, 8) : task.title}</Text>
+      {!unreadable && <Text style={[Type.small, { color: overdue ? theme.warning : theme.textSecondary }]}>{deadline}</Text>}
       <View style={styles.labels}>
         {!unreadable && (
           <StatusLabel
-            text={t(`status.${task.status}`)}
+            text={status}
             tone={task.status === 'created' ? 'neutral' : task.status === 'completed' ? 'success' : 'info'}
             filled={task.status === 'completed'}
           />
@@ -50,12 +58,6 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
         <>
           <Text style={[Type.small, { color: theme.text }]}>
             {t('task.heldBy', { names: task.holders.map((holder) => nameOf(holder, accounts, myId)).join(', ') })}
-          </Text>
-          <Text style={[Type.small, { color: theme.textSecondary }]}>
-            {t('task.delegations', { used: task.delegationsUsed, most: MOST_DELEGATIONS })}
-          </Text>
-          <Text style={[Type.small, { color: theme.textSecondary }]}>
-            {t('task.createdBy', { name: nameOf(task.creator, accounts, myId), time: formatDateTime(task.createdAt) })}
           </Text>
           {task.completion !== null && (
             <Text style={[Type.small, { color: theme.textSecondary }]}>
@@ -69,8 +71,15 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
 
   const style = [styles.card, { backgroundColor: theme.surface, borderColor: task.damage ? theme.error : theme.outlineVariant }];
   if (!onPress) return <View style={style}>{content}</View>;
+
+  // The card of the list is one button, so a screen reader is given its texts in one piece, with the chain in words in place of the strip.
+  const said = unreadable
+    ? undefined
+    : [task.title, deadline, status, overdue && t('status.overdue'), task.damage && t('status.damaged'), chainWords(task, (accountId) => nameOf(accountId, accounts, myId))]
+        .filter(Boolean)
+        .join('. ');
   return (
-    <Pressable accessibilityRole="button" android_ripple={{ color: theme.outlineVariant }} onPress={onPress} style={style}>
+    <Pressable accessibilityRole="button" accessibilityLabel={said} android_ripple={{ color: theme.outlineVariant }} onPress={onPress} style={style}>
       {content}
     </Pressable>
   );
@@ -78,5 +87,7 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.two },
+  // The strip stands a little further from the title than the texts of the card stand from each other.
+  strip: { marginBottom: Spacing.one },
   labels: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

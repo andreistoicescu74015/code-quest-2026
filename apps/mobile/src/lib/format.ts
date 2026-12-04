@@ -7,6 +7,13 @@ export function formatDateTime(time: number): string {
   return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
+/** A time for a place with little room: hour and minute for something of today, the whole date and time otherwise. */
+export function formatTime(time: number): string {
+  const date = new Date(time);
+  if (date.toDateString() !== new Date().toDateString()) return formatDateTime(time);
+  return `${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 /** Reads "12.12.2026 17:00". Returns null for anything that is not a real date in that form. */
 export function parseDateTime(text: string): number | null {
   const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2})$/.exec(text.trim());
