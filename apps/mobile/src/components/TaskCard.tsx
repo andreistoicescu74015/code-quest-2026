@@ -20,11 +20,12 @@ export function nameOf(accountId: string, accounts: Record<string, Account>, myI
   return accountId === myId ? `${name} (${t('task.you')})` : name;
 }
 
-/** A task as a card: what it is, when it is due, where it stands, who has it and who made it. */
+/** A task as a card: what it is, when it is due, where it stands, who has it, who made it and who completed it. */
 export function TaskCard({ task, accounts, myId, onPress }: Props) {
   const theme = useTheme();
   const unreadable = task.creator === '';
-  const overdue = !unreadable && task.deadline < Date.now();
+  // A completed task has no deadline left to miss.
+  const overdue = !unreadable && task.completion === null && task.deadline < Date.now();
 
   const content = (
     <>
@@ -35,7 +36,13 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
         </Text>
       )}
       <View style={styles.labels}>
-        {!unreadable && <StatusLabel text={t(`status.${task.status}`)} tone={task.status === 'created' ? 'neutral' : 'info'} />}
+        {!unreadable && (
+          <StatusLabel
+            text={t(`status.${task.status}`)}
+            tone={task.status === 'created' ? 'neutral' : task.status === 'completed' ? 'success' : 'info'}
+            filled={task.status === 'completed'}
+          />
+        )}
         {overdue && <StatusLabel text={t('status.overdue')} tone="warning" />}
         {task.damage && <StatusLabel text={t('status.damaged')} tone="error" filled />}
       </View>
@@ -50,6 +57,11 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
           <Text style={[Type.small, { color: theme.textSecondary }]}>
             {t('task.createdBy', { name: nameOf(task.creator, accounts, myId), time: formatDateTime(task.createdAt) })}
           </Text>
+          {task.completion !== null && (
+            <Text style={[Type.small, { color: theme.textSecondary }]}>
+              {t('task.completedBy', { name: nameOf(task.completion.by, accounts, myId), time: formatDateTime(task.completion.at) })}
+            </Text>
+          )}
         </>
       )}
     </>

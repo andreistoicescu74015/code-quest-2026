@@ -96,7 +96,8 @@ function socketRow(state: SocketState): Row {
 
 export default function SelfTestScreen() {
   const theme = useTheme();
-  const { logout } = useSession();
+  const { session, logout } = useSession();
+  const token = session?.token;
   const [forget, setForget] = useState<'idle' | 'confirm' | 'done'>('idle');
   const [run, setRun] = useState(0);
   const [crypto, setCrypto] = useState<Row[] | null>(null);
@@ -118,6 +119,8 @@ export default function SelfTestScreen() {
   }, [run]);
 
   useEffect(() => {
+    // The server closes a channel that does not authenticate within 5 seconds, so the check needs a session.
+    if (!token) return;
     setSocket({ phase: 'connecting', seconds: 0 });
     let openedAt = 0;
     const connection = new WebSocket(socketUrl());
@@ -126,7 +129,7 @@ export default function SelfTestScreen() {
     }, 1000);
     connection.onopen = () => {
       openedAt = Date.now();
-      connection.send(JSON.stringify({ type: 'hello' }));
+      connection.send(JSON.stringify({ type: 'auth', token }));
       setSocket({ phase: 'open', seconds: 0 });
     };
     connection.onclose = () => {
@@ -138,14 +141,17 @@ export default function SelfTestScreen() {
       connection.onclose = null;
       connection.close();
     };
-  }, [run]);
+  }, [run, token]);
 
+  const socketCheck: Row = token
+    ? socketRow(socket)
+    : { label: t('selftest.network.socket'), outcome: 'wait', detail: t('selftest.network.socket.needsSession') };
   const waiting: Row[] = [{ label: '', outcome: 'wait', detail: '' }];
   const sections: { title: string; rows: Row[] }[] = [
     { title: t('selftest.section.device'), rows: deviceRows() },
     { title: t('selftest.section.crypto'), rows: crypto ?? waiting },
     { title: t('selftest.section.storage'), rows: storage ?? waiting },
-    { title: t('selftest.section.network'), rows: [health ?? { label: t('selftest.network.health'), outcome: 'wait', detail: '' }, socketRow(socket)] },
+    { title: t('selftest.section.network'), rows: [health ?? { label: t('selftest.network.health'), outcome: 'wait', detail: '' }, socketCheck] },
   ];
   const anyFailed = sections.some((section) => section.rows.some((row) => row.outcome === 'fail'));
 

@@ -1,6 +1,8 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { StyleSheet, View } from 'react-native';
 
+import { NoticeBanner } from '@/components/NoticeBanner';
 import { t } from '@/i18n/strings';
 import { SessionProvider, useSession } from '@/lib/session';
 import { TasksProvider } from '@/lib/tasks';
@@ -25,6 +27,7 @@ function Screens() {
         <Stack.Screen name="task/new" options={{ title: t('newTask.title') }} />
         <Stack.Screen name="task/[id]" options={{ title: t('task.title') }} />
         <Stack.Screen name="task/handover/[id]" options={{ title: t('handover.title') }} />
+        <Stack.Screen name="inbox" options={{ title: t('inbox.title') }} />
         <Stack.Screen name="people" options={{ title: t('people.title') }} />
         <Stack.Screen name="person/[id]" options={{ title: t('person.title') }} />
         <Stack.Screen name="profile" options={{ title: t('profile.title') }} />
@@ -38,9 +41,13 @@ function Screens() {
   );
 
   // The tasks belong to one account. Another account that logs in starts from nothing.
+  // The banner comes after the screens, so it is drawn over whichever of them is open.
   return session ? (
     <TasksProvider key={session.account.id} session={session}>
-      {screens}
+      <View style={styles.fill}>
+        {screens}
+        <NoticeBanner />
+      </View>
     </TasksProvider>
   ) : (
     screens
@@ -55,3 +62,7 @@ export default function RootLayout() {
     </SessionProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});

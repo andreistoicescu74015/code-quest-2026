@@ -4,6 +4,7 @@
 import { fromB64u, toB64u } from '@cq/protocol';
 import type { AccountKeys } from '@cq/protocol';
 
+import { forgetStored } from '@/lib/store';
 import { deleteSecret, getSecret, setSecret } from '@/platform/keystore';
 
 /** What the login screen needs to know about an account without asking the server. */
@@ -31,8 +32,11 @@ export async function loadKeys(accountId: string): Promise<AccountKeys | null> {
   return { signSecret: fromB64u(signSecret), boxSecret: fromB64u(boxSecret) };
 }
 
-/** Removes every account and every key from this device. The accounts cannot be used again afterwards. */
+/** Removes every account from this device, with its keys and its inbox. The accounts cannot be used again afterwards. */
 export async function forgetDevice(): Promise<void> {
-  for (const account of await deviceAccounts()) await deleteSecret(keysName(account.id));
+  for (const account of await deviceAccounts()) {
+    await deleteSecret(keysName(account.id));
+    await forgetStored(account.id);
+  }
   await deleteSecret(ACCOUNTS);
 }

@@ -1,13 +1,16 @@
-import { fromB64u, MOST_DELEGATIONS, toHex } from '@cq/protocol';
+import { fromB64u, MOST_DELEGATIONS, NOTE_LENGTH, toHex } from '@cq/protocol';
 import type { HistoryItem } from '@cq/protocol';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { nameOf, TaskCard } from '@/components/TaskCard';
-import { t } from '@/i18n/strings';
+import { TextField } from '@/components/TextField';
+import { errorText, t } from '@/i18n/strings';
+import { ApiFailure } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { withSession } from '@/lib/session';
 import { useTasks } from '@/lib/tasks';
@@ -17,7 +20,12 @@ export default withSession(function TaskScreen({ session }) {
   const theme = useTheme();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { tasks, accounts } = useTasks();
+  const { tasks, accounts, complete } = useTasks();
+  // Completing asks for a confirmation on this screen: the note, then a second press.
+  const [completing, setCompleting] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const task = tasks.find((candidate) => candidate.taskId === id);
   const myId = session.account.id;
 
@@ -34,14 +42,28 @@ export default withSession(function TaskScreen({ session }) {
   /** What an event did, in words. */
   const describe = (item: HistoryItem): string => {
     if (item.body.type === 'create') return t('task.history.create', { name: name(item.author) });
+    if (item.body.type === 'complete') return t('task.history.complete', { name: name(item.author) });
     const handover = task.handovers.find((candidate) => candidate.seq === item.seq);
     const key = handover?.kind === 'assignment' ? 'task.history.assign' : 'task.history.delegate';
     return t(key, { name: name(item.author), target: name(item.body.target.id) });
   };
 
-  // The one action of the screen: handing the task over, while the rules still allow it.
-  const canWrite = task.damage === null && task.participants.includes(myId);
+  // The two actions of the screen, handing the task over and completing it, are for a participant
+  // of a task that is not completed and whose history verifies.
+  const canWrite = task.damage === null && task.completion === null && task.participants.includes(myId);
   const limitReached = canWrite && task.status !== 'created' && task.delegationsUsed >= MOST_DELEGATIONS;
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await complete(task.taskId, note);
+      setCompleting(false);
+    } catch (failure) {
+      setError(errorText(failure instanceof ApiFailure ? failure.code : 'unknown'));
+    }
+    setBusy(false);
+  };
 
   return (
     <Screen>
@@ -57,8 +79,28 @@ export default withSession(function TaskScreen({ session }) {
 
       <TaskCard task={task} accounts={accounts} myId={myId} />
 
-      {canWrite && !limitReached && (
+      {/* Outside the form below: when somebody else completes the task first, the form goes away and this text says why. */}
+      {error !== null && <Banner kind="error" text={error} />}
+
+      {canWrite && !completing && !limitReached && (
         <Button label={t(task.status === 'created' ? 'task.assign' : 'task.delegate')} onPress={() => router.push(`/task/handover/${task.taskId}`)} />
+      )}
+      {canWrite && !completing && <Button label={t('task.complete')} onPress={() => setCompleting(true)} kind="tonal" />}
+      {canWrite && completing && (
+        <View style={styles.section}>
+          <Text style={[Type.body, { color: theme.text }]}>{t('task.complete.info')}</Text>
+          <TextField label={t('task.complete.note')} value={note} onChangeText={(text) => setNote(text.slice(0, NOTE_LENGTH))} multiline />
+          <Button label={t('task.complete.confirm')} onPress={submit} loading={busy} />
+          <Button
+            label={t('task.complete.cancel')}
+            onPress={() => {
+              setCompleting(false);
+              setError(null);
+            }}
+            kind="text"
+            disabled={busy}
+          />
+        </View>
       )}
       {limitReached && <Banner kind="info" text={t('task.limitReached', { most: MOST_DELEGATIONS })} />}
 
@@ -67,6 +109,18 @@ export default withSession(function TaskScreen({ session }) {
           <Text style={[Type.label, { color: theme.textSecondary }]}>{t('task.description')}</Text>
           <Text selectable style={[Type.body, { color: theme.text }]}>
             {task.description === '' ? t('task.noDescription') : task.description}
+          </Text>
+        </View>
+      )}
+
+      {task.completion !== null && (
+        <View style={styles.section}>
+          <Text style={[Type.label, { color: theme.textSecondary }]}>{t('task.completion')}</Text>
+          <Text style={[Type.small, { color: theme.textSecondary }]}>
+            {t('task.completedBy', { name: name(task.completion.by), time: formatDateTime(task.completion.at) })}
+          </Text>
+          <Text selectable style={[Type.body, { color: theme.text }]}>
+            {task.completion.note === '' ? t('task.completion.noNote') : task.completion.note}
           </Text>
         </View>
       )}

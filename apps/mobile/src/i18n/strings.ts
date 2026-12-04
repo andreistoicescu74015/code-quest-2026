@@ -37,6 +37,8 @@ const ro = {
 
   'home.people': 'Oameni',
   'home.profile': 'Profil',
+  'home.inbox': 'Noutăți',
+  'home.inbox.unread': 'Noutăți ({count})',
 
   'tasks.title': 'Task-uri',
   'tasks.empty': 'Nu participi încă la niciun task.',
@@ -46,6 +48,7 @@ const ro = {
 
   'status.created': 'Nealocat',
   'status.assigned': 'Alocat',
+  'status.completed': 'Finalizat',
   'status.damaged': 'Deteriorat',
   'status.overdue': 'Termen depășit',
   'status.rejected': 'Respins',
@@ -53,6 +56,7 @@ const ro = {
   'task.title': 'Task',
   'task.deadline': 'Termen: {time}',
   'task.createdBy': 'Creat de {name}, {time}',
+  'task.completedBy': 'Finalizat de {name}, {time}',
   'task.you': 'tu',
   'task.description': 'Descriere',
   'task.noDescription': 'Fără descriere.',
@@ -63,6 +67,7 @@ const ro = {
   'task.history.create': '{name} a creat task-ul',
   'task.history.assign': '{name} a alocat task-ul către {target}',
   'task.history.delegate': '{name} a delegat task-ul către {target}',
+  'task.history.complete': '{name} a finalizat task-ul',
   'task.history.verified': 'semnătură verificată',
   'task.history.rejected': 'Respins: {reason}.',
   'task.head': 'Istoric verificat până la poziția {seq}, amprenta {hash}.',
@@ -71,6 +76,13 @@ const ro = {
   'task.assign': 'Alocă task-ul',
   'task.delegate': 'Deleagă task-ul',
   'task.limitReached': 'Task-ul nu mai poate fi delegat: limita de {most} delegări a fost atinsă.',
+  'task.complete': 'Finalizează task-ul',
+  'task.complete.info': 'După finalizare task-ul nu mai poate fi predat, iar ceilalți participanți sunt anunțați.',
+  'task.complete.note': 'Notă pentru ceilalți participanți (opțional)',
+  'task.complete.confirm': 'Confirmă finalizarea',
+  'task.complete.cancel': 'Renunță',
+  'task.completion': 'Finalizare',
+  'task.completion.noNote': 'Fără notă.',
 
   'handover.title': 'Predă task-ul',
   'handover.info.assign': 'Prima alocare, făcută de creator, nu consumă nicio delegare.',
@@ -95,6 +107,7 @@ const ro = {
   'rejection.no_recipients': 'predarea nu are niciun destinatar',
   'rejection.already_participant': 'destinatarul participă deja la task',
   'rejection.limit_reached': 'limita de 3 delegări a fost atinsă',
+  'rejection.already_completed': 'task-ul e deja finalizat',
 
   'newTask.title': 'Task nou',
   'newTask.name': 'Titlu',
@@ -114,7 +127,30 @@ const ro = {
   'error.stale_head': 'Task-ul s-a tot schimbat între timp. Încearcă din nou.',
   'error.task_damaged': 'Istoricul task-ului nu trece verificarea, deci nu se scrie nimic în el.',
   'error.not_found': 'Task-ul nu a fost găsit.',
-  'error.rule': 'Predarea nu e permisă: {reason}.',
+  'error.rule': 'Acțiunea nu e permisă: {reason}.',
+
+  'inbox.title': 'Noutăți',
+  'inbox.empty': 'Nicio noutate încă.',
+  'inbox.received': '{name} ți-a dat un task',
+  'inbox.completed': '{name} a finalizat un task',
+  'inbox.new': 'nou',
+  'inbox.markAll': 'Marchează toate ca citite',
+  'inbox.unknownTask': 'Task-ul nu mai e pe acest dispozitiv',
+  'inbox.notify.enable': 'Activează notificările',
+  'inbox.notify.denied': 'Notificările sunt blocate pentru această aplicație. Noutățile rămân în această listă.',
+  'inbox.notify.test': 'Trimite o notificare de probă',
+
+  'notice.received.title': 'Task primit',
+  'notice.received.body': '{name} ți-a dat un task.',
+  'notice.completed.title': 'Task finalizat',
+  'notice.completed.body': '{name} a finalizat un task.',
+  'notice.several.title': 'Noutăți la task-uri',
+  'notice.several.body': 'Noutăți primite: {count}.',
+  'notice.test.title': 'Notificare de probă',
+  'notice.test.body': 'Notificările funcționează pe acest dispozitiv.',
+
+  'banner.received': '{name} ți-a dat task-ul: {title}',
+  'banner.completed': '{name} a finalizat task-ul: {title}',
 
   'people.title': 'Oameni',
   'people.search': 'Caută după nume',
@@ -180,6 +216,7 @@ const ro = {
   'selftest.network.socket.open': 'Deschis de {seconds} s.',
   'selftest.network.socket.closed': 'S-a închis după {seconds} s.',
   'selftest.network.socket.never': 'Nu s-a putut deschide.',
+  'selftest.network.socket.needsSession': 'Verificarea are nevoie de un cont deschis. Intră în cont și deschide din nou acest ecran.',
 };
 
 type Key = keyof typeof ro;
@@ -220,6 +257,8 @@ const en: Record<Key, string> = {
 
   'home.people': 'People',
   'home.profile': 'Profile',
+  'home.inbox': 'Updates',
+  'home.inbox.unread': 'Updates ({count})',
 
   'tasks.title': 'Tasks',
   'tasks.empty': 'You do not take part in any task yet.',
@@ -229,6 +268,7 @@ const en: Record<Key, string> = {
 
   'status.created': 'Not assigned',
   'status.assigned': 'Assigned',
+  'status.completed': 'Completed',
   'status.damaged': 'Damaged',
   'status.overdue': 'Past its deadline',
   'status.rejected': 'Rejected',
@@ -236,6 +276,7 @@ const en: Record<Key, string> = {
   'task.title': 'Task',
   'task.deadline': 'Deadline: {time}',
   'task.createdBy': 'Created by {name}, {time}',
+  'task.completedBy': 'Completed by {name}, {time}',
   'task.you': 'you',
   'task.description': 'Description',
   'task.noDescription': 'No description.',
@@ -246,6 +287,7 @@ const en: Record<Key, string> = {
   'task.history.create': '{name} created the task',
   'task.history.assign': '{name} assigned the task to {target}',
   'task.history.delegate': '{name} delegated the task to {target}',
+  'task.history.complete': '{name} completed the task',
   'task.history.verified': 'signature verified',
   'task.history.rejected': 'Rejected: {reason}.',
   'task.head': 'History verified up to position {seq}, fingerprint {hash}.',
@@ -254,6 +296,13 @@ const en: Record<Key, string> = {
   'task.assign': 'Assign the task',
   'task.delegate': 'Delegate the task',
   'task.limitReached': 'The task cannot be delegated any more: the limit of {most} delegations is reached.',
+  'task.complete': 'Complete the task',
+  'task.complete.info': 'After completion the task cannot be handed over any more, and the other participants are told.',
+  'task.complete.note': 'Note for the other participants (optional)',
+  'task.complete.confirm': 'Confirm the completion',
+  'task.complete.cancel': 'Cancel',
+  'task.completion': 'Completion',
+  'task.completion.noNote': 'No note.',
 
   'handover.title': 'Hand the task over',
   'handover.info.assign': 'The first assignment, made by the creator, uses no delegation.',
@@ -278,6 +327,7 @@ const en: Record<Key, string> = {
   'rejection.no_recipients': 'the hand-over has no recipient',
   'rejection.already_participant': 'the recipient already takes part in the task',
   'rejection.limit_reached': 'the limit of 3 delegations is reached',
+  'rejection.already_completed': 'the task is already completed',
 
   'newTask.title': 'New task',
   'newTask.name': 'Title',
@@ -297,7 +347,30 @@ const en: Record<Key, string> = {
   'error.stale_head': 'The task kept changing in the meantime. Try again.',
   'error.task_damaged': 'The history of the task fails verification, so nothing is written to it.',
   'error.not_found': 'The task was not found.',
-  'error.rule': 'The hand-over is not allowed: {reason}.',
+  'error.rule': 'The action is not allowed: {reason}.',
+
+  'inbox.title': 'Updates',
+  'inbox.empty': 'No updates yet.',
+  'inbox.received': '{name} gave you a task',
+  'inbox.completed': '{name} completed a task',
+  'inbox.new': 'new',
+  'inbox.markAll': 'Mark all as read',
+  'inbox.unknownTask': 'The task is no longer on this device',
+  'inbox.notify.enable': 'Turn on notifications',
+  'inbox.notify.denied': 'Notifications are blocked for this application. Updates stay in this list.',
+  'inbox.notify.test': 'Send a test notification',
+
+  'notice.received.title': 'Task received',
+  'notice.received.body': '{name} gave you a task.',
+  'notice.completed.title': 'Task completed',
+  'notice.completed.body': '{name} completed a task.',
+  'notice.several.title': 'Task updates',
+  'notice.several.body': 'You have {count} updates.',
+  'notice.test.title': 'Test notification',
+  'notice.test.body': 'Notifications work on this device.',
+
+  'banner.received': '{name} gave you the task: {title}',
+  'banner.completed': '{name} completed the task: {title}',
 
   'people.title': 'People',
   'people.search': 'Search by name',
@@ -363,6 +436,7 @@ const en: Record<Key, string> = {
   'selftest.network.socket.open': 'Open for {seconds} s.',
   'selftest.network.socket.closed': 'It closed after {seconds} s.',
   'selftest.network.socket.never': 'It could not be opened.',
+  'selftest.network.socket.needsSession': 'The check needs an open account. Log in and open this screen again.',
 };
 
 const tables = { ro, en };

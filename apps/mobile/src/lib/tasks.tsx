@@ -1,5 +1,6 @@
 // The tasks of the logged-in account: fetched from the server as ciphertext, then verified,
-// decrypted and turned into their state here, on the device.
+// decrypted and turned into their state here, on the device. The notices of the inbox are
+// raised here too, from the same events.
 
 import {
   AppendResponse,
@@ -12,19 +13,44 @@ import {
   SyncResponse,
   toB64u,
   unwrapKey,
+  whyNotComplete,
   whyNotHandOver,
   wrapInfo,
   wrapKey,
 } from '@cq/protocol';
-import type { Account, Body, TaskView } from '@cq/protocol';
+import type { Account, Body, HistoryItem, StoredEvent, TaskView } from '@cq/protocol';
 import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { t } from '@/i18n/strings';
 import { ApiFailure, call } from '@/lib/api';
+import { openChannel } from '@/lib/realtime';
 import type { OpenSession } from '@/lib/session';
+import { readStored, writeStored } from '@/lib/store';
+import { prepareNotices, showNotice } from '@/platform/notify';
 
 /** How many times an event is made again for a new position when somebody else wrote first. */
 const ATTEMPTS = 3;
+
+/** The inbox keeps its newest notices and drops the rest, because the storage of a phone application is small. */
+const MOST_NOTICES = 100;
+
+/** Something the account is told about: a task it received, or a task it takes part in that somebody else completed. */
+export type Notice = {
+  /** The id of the task and the position of the event, joined by a dot. An event raises one notice. */
+  id: string;
+  taskId: string;
+  seq: number;
+  kind: 'received' | 'completed';
+  /** The author of the event. */
+  by: string;
+  /** The time the author wrote in the event. */
+  at: number;
+  read: boolean;
+};
+
+/** A notice together with the place of its event in the synchronization order, which says which notice is newer. */
+type Raised = { changeId: number; notice: Notice };
 
 type TasksValue = {
   /** The newest first. A task whose history fails verification is in the list too, marked as damaged. */
@@ -35,10 +61,26 @@ type TasksValue = {
   state: 'loading' | 'ready' | 'unreachable';
   /** The error code of the last failed call, for the interface to put into words. */
   failure: string | null;
+  /** Asks the server for what is new and adds it to what is held. */
   refresh: () => Promise<TaskView[]>;
+  /** Forgets what is held and reads everything again, so that every event is fetched and verified once more. */
+  reload: () => Promise<TaskView[]>;
   createTask: (fields: { title: string; description: string; deadline: number }) => Promise<string>;
   /** Hands a task over to an account. Refuses with the code `rule.<rejection>` when a rule of the task forbids it. */
   handOver: (taskId: string, target: Account) => Promise<void>;
+  /** Completes a task, with a note for the other participants that may be empty. Refuses with `rule.<rejection>`, as handOver does. */
+  complete: (taskId: string, note: string) => Promise<void>;
+  /** The notices of the account, the newest first. */
+  inbox: Notice[];
+  /** How many of the notices are not read yet. */
+  unread: number;
+  markRead: (id: string) => void;
+  markAllRead: () => void;
+  /** The newest notice, for as long as it is shown over the screens. */
+  banner: Notice | null;
+  dismissBanner: () => void;
+  /** Whether the real-time channel is connected. */
+  live: boolean;
 };
 
 const TasksContext = createContext<TasksValue | null>(null);
@@ -49,42 +91,133 @@ export function useTasks(): TasksValue {
   return value;
 }
 
+/** The display name of an account, or the start of its id while its key bundle is not on this device. */
+export function displayNameOf(accountId: string, accounts: Record<string, Account>): string {
+  return accounts[accountId]?.displayName ?? accountId.slice(0, 8);
+}
+
+/**
+ * The notices that the events of one task, as an answer of the server brought them, raise for an account.
+ * `added` holds the items that reading those events added to the history, in the same order. An event
+ * that failed an integrity check, and every event after it, has no item and raises nothing.
+ * `seen` is the highest changeId that was already turned into notices.
+ */
+function noticesOf(view: TaskView, events: StoredEvent[], added: HistoryItem[], myId: string, seen: number): Raised[] {
+  // Only a participant is told about a task.
+  if (!view.participants.includes(myId)) return [];
+  const raised: Raised[] = [];
+  added.forEach((item, index) => {
+    const { changeId } = events[index];
+    // Nothing for what was announced before, for what this account wrote itself, or for an event that broke a rule.
+    if (changeId <= seen || item.author === myId || item.rejected) return;
+    let kind: Notice['kind'];
+    if (item.body.type === 'handover' && item.recipients.includes(myId)) kind = 'received';
+    else if (item.body.type === 'complete') kind = 'completed';
+    else return;
+    raised.push({ changeId, notice: { id: `${view.taskId}.${item.seq}`, taskId: view.taskId, seq: item.seq, kind, by: item.author, at: item.createdAt, read: false } });
+  });
+  return raised;
+}
+
 export function TasksProvider({ session, children }: { session: OpenSession; children: ReactNode }) {
   const me = session.account;
   const [tasks, setTasks] = useState<TaskView[]>([]);
   const [accounts, setAccounts] = useState<Record<string, Account>>({ [me.id]: me });
   const [state, setState] = useState<TasksValue['state']>('loading');
   const [failure, setFailure] = useState<string | null>(null);
+  const [inbox, setInbox] = useState<Notice[]>([]);
+  const [banner, setBanner] = useState<Notice | null>(null);
+  const [live, setLive] = useState(false);
   // The unwrapped keys of the tasks. They live in memory only.
   const taskKeys = useRef(new Map<string, Uint8Array>());
+  // What this run of the application has synchronized so far: the highest changeId it was answered with,
+  // the state of each task and the verified accounts. The next synchronization asks only for what follows.
+  const cursor = useRef(0);
+  const states = useRef(new Map<string, TaskView>());
+  const known = useRef<Record<string, Account>>({ [me.id]: me });
+  // The synchronization that runs now, or the last one that ran. The next one starts when it ends.
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  // The highest changeId already turned into notices, as stored for the account. Null until its first synchronization on this device.
+  const seen = useRef<number | null>(null);
+  // The inbox as it is stored. A synchronization reads it here, because it can run long after the render that started it.
+  const notices = useRef<Notice[]>([]);
 
-  const refresh = async (): Promise<TaskView[]> => {
+  /** Stores a value for this account. A write that fails loses nothing of this run: the value is still in memory. */
+  const keep = (name: string, value: unknown) => void writeStored(me.id, name, value).catch(() => undefined);
+
+  /** Replaces the inbox: for the screens, for the next synchronization and in storage. */
+  const putInbox = (next: Notice[]) => {
+    notices.current = next;
+    setInbox(next);
+    keep('inbox', next);
+  };
+
+  /** Puts new notices at the top of the inbox, shows the newest over the screens and raises one system notification for all of them. */
+  const announce = (raised: Raised[], names: Record<string, Account>) => {
+    const fresh = raised
+      .sort((a, b) => b.changeId - a.changeId)
+      .map(({ notice }) => notice)
+      .filter((notice) => !notices.current.some((held) => held.id === notice.id));
+    if (fresh.length === 0) return;
+    putInbox([...fresh, ...notices.current].slice(0, MOST_NOTICES));
+    setBanner(fresh[0]);
+    // The notification names the person and never the task, because it can be read on a locked screen.
+    if (fresh.length === 1) {
+      const { kind, by } = fresh[0];
+      void showNotice(t(`notice.${kind}.title`), t(`notice.${kind}.body`, { name: displayNameOf(by, names) }));
+    } else {
+      void showNotice(t('notice.several.title'), t('notice.several.body', { count: fresh.length }));
+    }
+  };
+
+  /** One synchronization: asks for what is newer than the cursor, verifies it and adds it to what is held. */
+  const synchronize = async (): Promise<TaskView[]> => {
     try {
-      const answer = await call('GET', '/v1/sync?cursor=0', SyncResponse, { token: session.token });
+      const answer = await call('GET', `/v1/sync?cursor=${cursor.current}`, SyncResponse, { token: session.token });
 
       // The server is not trusted for the keys it hands out: an account is used only if its bundle verifies.
-      const known: Record<string, Account> = { [me.id]: me };
-      for (const account of answer.accounts) if (isAccountValid(account)) known[account.id] = account;
+      const nowKnown = { ...known.current };
+      for (const account of answer.accounts) if (isAccountValid(account)) nowKnown[account.id] = account;
 
-      const views: TaskView[] = [];
+      const nowStates = new Map(states.current);
+      const raised: Raised[] = [];
       for (const task of answer.tasks) {
         let key = taskKeys.current.get(task.taskId);
         if (!key && task.wrap) {
           key = await unwrapKey(session.keys.boxSecret, fromB64u(task.wrap), wrapInfo(task.taskId, me.id)).catch(() => undefined);
           if (key) taskKeys.current.set(task.taskId, key);
         }
-        // Without a key that opens it the task cannot be read, and readTask reports it as damaged.
-        const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => known[id]?.signPub);
-        // A task is listed for its participants. One whose history cannot be read is listed too, as damaged.
-        if (view.creator === '' || view.participants.includes(me.id)) views.push(view);
+        // A wrapped key means that the account was given the task after the cursor, and the answer holds
+        // the whole history. Without one, the events continue the state that is held for the task.
+        const previous = task.wrap ? undefined : nowStates.get(task.taskId);
+        // Without a key that opens it, or without the state that its events continue, the task cannot be read, and readTask reports it as damaged.
+        const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => nowKnown[id]?.signPub, previous);
+        nowStates.set(task.taskId, view);
+        // The first synchronization of the account on this device is the baseline: it raises no notice.
+        if (seen.current !== null) {
+          raised.push(...noticesOf(view, task.events, view.history.slice(previous?.history.length ?? 0), me.id, seen.current));
+        }
       }
-      views.sort((a, b) => b.createdAt - a.createdAt);
 
-      setAccounts(known);
-      setTasks(views);
+      // Nothing is kept before the whole answer is merged: after a failure, the next synchronization asks for the same events again.
+      known.current = nowKnown;
+      states.current = nowStates;
+      cursor.current = answer.cursor;
+
+      // A task is listed for its participants. One whose history cannot be read is listed too, as damaged.
+      const listed = [...nowStates.values()].filter((view) => view.creator === '' || view.participants.includes(me.id));
+      listed.sort((a, b) => b.createdAt - a.createdAt);
+
+      setAccounts(nowKnown);
+      setTasks(listed);
       setState('ready');
       setFailure(null);
-      return views;
+      announce(raised, nowKnown);
+      if (seen.current !== answer.cursor) {
+        seen.current = answer.cursor;
+        keep('seen', answer.cursor);
+      }
+      return listed;
     } catch (error) {
       setState('unreachable');
       setFailure(error instanceof ApiFailure ? error.code : 'unknown');
@@ -92,8 +225,47 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     }
   };
 
+  /** Runs one piece of work at a time: a call made while another runs waits for it and then does its own, because signals come in bursts. */
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    const result = turn.current.then(work);
+    turn.current = result.catch(() => undefined);
+    return result;
+  };
+
+  const refresh = (): Promise<TaskView[]> => inTurn(synchronize);
+
+  // This is how a user sees a history that was changed on the server: an event that was verified once is not asked for again otherwise.
+  const reload = (): Promise<TaskView[]> =>
+    inTurn(() => {
+      cursor.current = 0;
+      states.current = new Map();
+      return synchronize();
+    });
+
   useEffect(() => {
-    refresh().catch(() => undefined);
+    let current = true;
+    let close: (() => void) | undefined;
+    const start = async () => {
+      // What is stored is read first, and takes its turn like a synchronization, so that none can start before both values are there.
+      await inTurn(async () => {
+        seen.current = await readStored<number>(me.id, 'seen');
+        const stored = await readStored<Notice[]>(me.id, 'inbox');
+        if (stored) {
+          notices.current = stored;
+          setInbox(stored);
+        }
+      }).catch(() => undefined);
+      if (!current) return;
+      // Not waited for: on the phone it ends when the user answers the permission question, and the tasks do not depend on the answer.
+      void prepareNotices();
+      void refresh().catch(() => undefined);
+      close = openChannel(session.token, () => void refresh().catch(() => undefined), setLive);
+    };
+    void start();
+    return () => {
+      current = false;
+      close?.();
+    };
     // Runs once for this account: the provider is created again when another account logs in.
   }, []);
 
@@ -164,5 +336,35 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       return { body: { type: 'handover', target: { kind: 'account', id: target.id } }, recipients: [target] };
     });
 
-  return <TasksContext value={{ tasks, accounts, state, failure, refresh, createTask, handOver }}>{children}</TasksContext>;
+  const complete: TasksValue['complete'] = (taskId, note) =>
+    append(taskId, async (task) => {
+      const rejection = whyNotComplete(task, me.id);
+      if (rejection) throw new ApiFailure(0, `rule.${rejection}`, 'A rule of the task forbids this completion.');
+      const text = note.trim();
+      // A completion gives the task to nobody, so it brings no wrapped key.
+      return { body: text === '' ? { type: 'complete' } : { type: 'complete', note: text }, recipients: [] };
+    });
+
+  const markRead: TasksValue['markRead'] = (id) => putInbox(notices.current.map((notice) => (notice.id === id ? { ...notice, read: true } : notice)));
+  const markAllRead: TasksValue['markAllRead'] = () => putInbox(notices.current.map((notice) => ({ ...notice, read: true })));
+
+  const value: TasksValue = {
+    tasks,
+    accounts,
+    state,
+    failure,
+    refresh,
+    reload,
+    createTask,
+    handOver,
+    complete,
+    inbox,
+    unread: inbox.filter((notice) => !notice.read).length,
+    markRead,
+    markAllRead,
+    banner,
+    dismissBanner: () => setBanner(null),
+    live,
+  };
+  return <TasksContext value={value}>{children}</TasksContext>;
 }
