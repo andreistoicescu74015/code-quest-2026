@@ -37,12 +37,12 @@ test('registration refuses a taken user name, a bundle that is not signed and un
     await register(server.app, 'ioana');
 
     const signing = newSigningKeyPair();
-    const bundle = makeBundle({ username: 'ioana', displayName: 'Another Ioana', kind: 'person' }, signing, newBoxKeyPair(), Date.now());
+    const bundle = makeBundle({ username: 'ioana', displayName: 'Another Ioana', kind: 'person' }, signing, await newBoxKeyPair(), Date.now());
     const taken = await server.app.inject({ method: 'POST', url: '/v1/auth/register', payload: { bundle, authKey: authKeyOf('ioana', 'x') } });
     assert.equal(taken.statusCode, 409);
     assert.equal(taken.json().error.code, 'username_taken');
 
-    const forged = { ...makeBundle({ username: 'bogdan', displayName: 'Bogdan', kind: 'person' }, signing, newBoxKeyPair(), Date.now()), kind: 'agent' };
+    const forged = { ...makeBundle({ username: 'bogdan', displayName: 'Bogdan', kind: 'person' }, signing, await newBoxKeyPair(), Date.now()), kind: 'agent' };
     const unsigned = await server.app.inject({ method: 'POST', url: '/v1/auth/register', payload: { bundle: forged, authKey: authKeyOf('bogdan', 'x') } });
     assert.equal(unsigned.statusCode, 422);
     assert.equal(unsigned.json().error.code, 'invalid_keys');
@@ -50,7 +50,7 @@ test('registration refuses a taken user name, a bundle that is not signed and un
     const extra = await server.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
-      payload: { bundle: makeBundle({ username: 'carla', displayName: 'Carla', kind: 'person' }, signing, newBoxKeyPair(), Date.now()), authKey: authKeyOf('carla', 'x'), admin: true },
+      payload: { bundle: makeBundle({ username: 'carla', displayName: 'Carla', kind: 'person' }, signing, await newBoxKeyPair(), Date.now()), authKey: authKeyOf('carla', 'x'), admin: true },
     });
     assert.equal(extra.statusCode, 422);
     assert.equal(extra.json().error.code, 'invalid_input');

@@ -19,6 +19,7 @@ import type { ReactNode } from 'react';
 
 import { ApiFailure, call } from '@/lib/api';
 import { deviceAccounts, loadKeys, saveDeviceAccount } from '@/lib/device';
+import { readStored, writeStored } from '@/lib/store';
 import { readSession, writeSession } from '@/platform/session';
 
 export type OpenSession = { account: Account; token: string; keys: AccountKeys };
@@ -61,16 +62,26 @@ function checkedSession(answer: SessionResponse, keys: AccountKeys): OpenSession
   return { account: answer.account, token: answer.token, keys };
 }
 
+/**
+ * Keeps the session for the next start. The secret part, the token, goes to the storage for secrets, which on the
+ * phone is meant for small values. The account is public and its key bundle is over 1 KB long, so it is kept
+ * with the other data of the account.
+ */
 async function remember(session: OpenSession): Promise<void> {
-  await writeSession(JSON.stringify({ token: session.token, account: session.account }));
+  await writeStored(session.account.id, 'account', session.account);
+  await writeSession(JSON.stringify({ token: session.token, accountId: session.account.id }));
 }
 
 async function restore(): Promise<OpenSession | null> {
   const stored = await readSession();
   if (!stored) return null;
-  const { token, account } = JSON.parse(stored) as { token: string; account: Account };
-  const keys = await loadKeys(account.id);
-  if (!keys) return null;
+  const { token, accountId } = JSON.parse(stored) as { token?: string; accountId?: string };
+  if (!token || !accountId) return null;
+  const keys = await loadKeys(accountId);
+  // The stored account is checked like one that comes from the server: it has to be the account of these keys.
+  const kept = Account.safeParse(await readStored(accountId, 'account'));
+  if (!keys || !kept.success || !isAccountValid(kept.data) || !keysMatchAccount(keys, kept.data)) return null;
+  const account = kept.data;
   try {
     // Asks the server whether the session still stands. Without the server, the stored one is kept.
     await call('GET', '/v1/me', Account, { token });
@@ -93,7 +104,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     async register(username, displayName, password) {
       // The keys are made here, on the device, and only their public halves are sent.
       const signing = newSigningKeyPair();
-      const box = newBoxKeyPair();
+      const box = await newBoxKeyPair();
       const keys = { signSecret: signing.secretKey, boxSecret: box.secretKey };
       const bundle = makeBundle({ username, displayName, kind: 'person' }, signing, box, Date.now());
       const answer = await call('POST', '/v1/auth/register', SessionResponse, { body: { bundle, authKey: authKeyOf(username, password) } });

@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv } from 'node:crypto';
 import test from 'node:test';
 
 import {
+  BOX_PUBLIC_BYTES,
   decrypt,
   encrypt,
   fromB64u,
@@ -69,7 +70,7 @@ test('a signing input holds only strings, integers and lists of these', () => {
 });
 
 test('a wrapped key opens only for its recipient and its purpose', async () => {
-  const recipient = newBoxKeyPair();
+  const recipient = await newBoxKeyPair();
   const key = randomBytes(32);
   const info = signingInput('cq1.wrap', 'task-1', 'account-1');
   const wrap = await wrapKey(recipient.publicKey, key, info);
@@ -77,9 +78,25 @@ test('a wrapped key opens only for its recipient and its purpose', async () => {
   assert.deepEqual(Buffer.from(await unwrapKey(recipient.secretKey, wrap, info)), Buffer.from(key));
   assert.notDeepEqual(Buffer.from(await wrapKey(recipient.publicKey, key, info)), Buffer.from(wrap));
 
-  await assert.rejects(unwrapKey(newBoxKeyPair().secretKey, wrap, info));
+  await assert.rejects(unwrapKey((await newBoxKeyPair()).secretKey, wrap, info));
   await assert.rejects(unwrapKey(recipient.secretKey, wrap, signingInput('cq1.wrap', 'task-2', 'account-1')));
-  const changed = wrap.slice();
-  changed[40] ^= 1;
-  await assert.rejects(unwrapKey(recipient.secretKey, changed, info));
+  // One changed byte in any part of the wrap: the ML-KEM-768 ciphertext, the fresh X25519 public key,
+  // the sealed key or its tag.
+  for (const at of [40, 1100, 1130, WRAP_BYTES - 1]) {
+    const changed = wrap.slice();
+    changed[at] ^= 1;
+    await assert.rejects(unwrapKey(recipient.secretKey, changed, info), `byte ${at}`);
+  }
+  // A wrap cut short, as one made for the X25519 suite of earlier versions would be.
+  await assert.rejects(unwrapKey(recipient.secretKey, wrap.subarray(0, 80), info));
+});
+
+test('the keys of the hybrid KEM have the sizes the schemas expect, and the secret key is a 32-byte seed', async () => {
+  const pair = await newBoxKeyPair();
+  assert.equal(pair.publicKey.length, BOX_PUBLIC_BYTES);
+  assert.equal(pair.secretKey.length, 32);
+  assert.equal(WRAP_BYTES, 1168);
+  assert.notDeepEqual(Buffer.from((await newBoxKeyPair()).publicKey), Buffer.from(pair.publicKey));
+  // A public key of the wrong size, such as a bare X25519 key, is refused before anything is wrapped for it.
+  await assert.rejects(wrapKey(pair.publicKey.subarray(0, 32), randomBytes(32), signingInput('cq1.wrap', 'task', 'account')));
 });

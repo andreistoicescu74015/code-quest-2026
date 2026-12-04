@@ -213,6 +213,7 @@ const ro = {
   'selftest.check.hkdf': 'HKDF-SHA256',
   'selftest.check.aes-gcm': 'AES-256-GCM',
   'selftest.check.hpke': 'HPKE',
+  'selftest.check.hybrid': 'ML-KEM-768 cu X25519, hibridul post-quantum',
   'selftest.check.random': 'Generatorul de numere aleatoare',
   'selftest.check.keys': 'Chei noi, semnătură, împachetarea unei chei',
 
@@ -448,6 +449,7 @@ const en: Record<Key, string> = {
   'selftest.check.hkdf': 'HKDF-SHA256',
   'selftest.check.aes-gcm': 'AES-256-GCM',
   'selftest.check.hpke': 'HPKE',
+  'selftest.check.hybrid': 'ML-KEM-768 with X25519, the post-quantum hybrid',
   'selftest.check.random': 'The random generator',
   'selftest.check.keys': 'New keys, a signature, wrapping a key',
 

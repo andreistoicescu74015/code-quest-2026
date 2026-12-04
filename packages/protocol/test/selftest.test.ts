@@ -5,8 +5,10 @@ import { runSelfTest } from '../src/index.ts';
 
 test('every check of the self-test passes', async () => {
   const results = await runSelfTest();
-  assert.equal(results.length, 9);
+  assert.equal(results.length, 10);
   for (const result of results) assert.ok(result.ok, `${result.id}: ${result.detail}`);
+  // The check of the suite that wraps task keys names the published vector it opened.
+  assert.match(results.find((result) => result.id === 'hybrid')?.detail ?? '', /draft-ietf-hpke-pq-05 A\.5/);
 });
 
 test('the self-test also passes without WebCrypto, as on the phone', async () => {

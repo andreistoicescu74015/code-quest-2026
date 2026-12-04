@@ -4,6 +4,8 @@
 
 import { z } from 'zod';
 
+import { BOX_PUBLIC_BYTES, WRAP_BYTES } from './wrap.ts';
+
 /** A byte value of a known length, written in base64url without padding. */
 function bytes(length: number) {
   return z
@@ -24,7 +26,8 @@ export const KeyBundle = z.strictObject({
   displayName: DisplayName,
   kind: Kind,
   signPub: bytes(32),
-  boxPub: bytes(32),
+  /** The public key of the hybrid KEM that task keys are wrapped for: ML-KEM-768 followed by X25519. */
+  boxPub: bytes(BOX_PUBLIC_BYTES),
   createdAt: Timestamp,
   sig: bytes(64),
 });
@@ -74,7 +77,7 @@ export const Envelope = z.strictObject({
 });
 
 /** The key of a task, wrapped for one account. */
-export const Grant = z.strictObject({ account: AccountId, wrap: bytes(80) });
+export const Grant = z.strictObject({ account: AccountId, wrap: bytes(WRAP_BYTES) });
 
 export const AppendRequest = z.strictObject({ event: Envelope, grants: z.array(Grant).max(MOST_RECIPIENTS) });
 export const AppendResponse = z.strictObject({ changeId: z.number().int().positive(), hash: Hash });
@@ -83,7 +86,7 @@ export const StoredEvent = Envelope.extend({ changeId: z.number().int().positive
 export const SyncedTask = z.strictObject({
   taskId: TaskId,
   /** Present when the account received the task after the cursor it sent. */
-  wrap: bytes(80).optional(),
+  wrap: bytes(WRAP_BYTES).optional(),
   events: z.array(StoredEvent),
 });
 export const SyncResponse = z.strictObject({

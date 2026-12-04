@@ -59,13 +59,10 @@ export function verify(signature: Uint8Array, message: Uint8Array, publicKey: Ui
   }
 }
 
-/** A new X25519 pair, the one that task keys are wrapped for. */
-export function newBoxKeyPair(): KeyPair {
-  const secretKey = randomBytes(KEY_BYTES);
-  return { secretKey, publicKey: x25519.getPublicKey(secretKey) };
-}
+// X25519 is one half of the hybrid KEM that wraps task keys (wrap.ts). The application never calls it
+// on its own. These two functions exist for the self-test, which checks it against its published answers.
 
-export function boxPublicKey(secretKey: Uint8Array): Uint8Array {
+export function x25519PublicKey(secretKey: Uint8Array): Uint8Array {
   return x25519.getPublicKey(secretKey);
 }
 

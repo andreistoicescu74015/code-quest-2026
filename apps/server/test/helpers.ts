@@ -50,7 +50,7 @@ export function bearer(token: string): { authorization: string } {
 
 export async function register(app: FastifyInstance, username: string, displayName = username, password = 'a good password'): Promise<Device> {
   const signing = newSigningKeyPair();
-  const box = newBoxKeyPair();
+  const box = await newBoxKeyPair();
   const bundle = makeBundle({ username, displayName, kind: 'person' }, signing, box, Date.now());
   const response = await app.inject({
     method: 'POST',

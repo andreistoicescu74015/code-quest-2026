@@ -40,11 +40,11 @@ function newestEvent(): EventRow {
   return row;
 }
 
-const commands: Record<string, () => void> = {
-  'swap-key': () => {
+const commands: Record<string, () => void | Promise<void>> = {
+  'swap-key': async () => {
     // The attacker wants the next task key that is wrapped for this account to be wrapped for a key of their own.
     const victim = account(db, argument);
-    const mine = newBoxKeyPair();
+    const mine = await newBoxKeyPair();
     db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run(`attack.box_pub.${victim.id}`, victim.box_pub.toString('hex'));
     db.prepare('UPDATE account SET box_pub = ? WHERE id = ?').run(Buffer.from(mine.publicKey), victim.id);
     console.log(`The encryption key of ${victim.username} is now the attacker's.`);
@@ -69,6 +69,16 @@ const commands: Record<string, () => void> = {
       console.log(`  body, ${row.ciphertext.length} bytes: ${row.ciphertext.subarray(0, 40).toString('hex')}...`);
     }
     console.log(`${rows.length} events. The titles, the descriptions and the deadlines are inside the bodies, which no key on the server opens.`);
+
+    // The key that opens a body is here too, once for each account that was given the task, and wrapped for that account.
+    const grants = db.prepare('SELECT task_id, account_id, wrap FROM task_grant ORDER BY change_id').all() as { task_id: string; account_id: string; wrap: Buffer }[];
+    for (const grant of grants.slice(0, 3)) {
+      console.log(`task ${grant.task_id}  key wrapped for ${nameOf(grant.account_id)}, ${grant.wrap.length} bytes: ${grant.wrap.subarray(0, 40).toString('hex')}...`);
+    }
+    console.log(
+      `${grants.length} wrapped keys, the first 3 shown. To open one, an attacker has to break both halves of what it starts with: ` +
+        'an ML-KEM-768 ciphertext of 1088 bytes and an X25519 public key of 32. A quantum computer would break the second, not the first.',
+    );
   },
 
   'flip-byte': () => {
@@ -151,7 +161,7 @@ const commands: Record<string, () => void> = {
 };
 
 const run = command ? commands[command] : undefined;
-if (run) run();
+if (run) await run();
 else {
   console.log(`Usage: node scripts/attack.ts <${Object.keys(commands).join(' | ')}> [username]`);
   process.exitCode = 1;

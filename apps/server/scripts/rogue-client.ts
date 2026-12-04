@@ -45,7 +45,7 @@ async function post(path: string, body: unknown, token?: string): Promise<{ stat
 
 async function register(username: string, displayName: string): Promise<Me> {
   const signing = newSigningKeyPair();
-  const box = newBoxKeyPair();
+  const box = await newBoxKeyPair();
   const bundle = makeBundle({ username, displayName, kind: 'person' }, signing, box, Date.now());
   const { status, data } = await post('/v1/auth/register', { bundle, authKey: authKeyOf(username, toB64u(randomBytes(16))) });
   if (status !== 201) throw new Error(`Could not register ${username}: ${JSON.stringify(data)}`);

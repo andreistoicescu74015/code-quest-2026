@@ -26,9 +26,9 @@ test('a registration, a login and a logout each leave one entry, accepted or ref
 
     // A name that is taken, then a bundle that is not signed, under a name that nobody has.
     const signing = newSigningKeyPair();
-    const taken = makeBundle({ username: 'ioana', displayName: 'Another Ioana', kind: 'person' }, signing, newBoxKeyPair(), Date.now());
+    const taken = makeBundle({ username: 'ioana', displayName: 'Another Ioana', kind: 'person' }, signing, await newBoxKeyPair(), Date.now());
     assert.equal((await post('/v1/auth/register', { bundle: taken, authKey: authKeyOf('ioana', 'x') })).statusCode, 409);
-    const forged = { ...makeBundle({ username: 'bogdan', displayName: 'Bogdan', kind: 'person' }, signing, newBoxKeyPair(), Date.now()), kind: 'agent' };
+    const forged = { ...makeBundle({ username: 'bogdan', displayName: 'Bogdan', kind: 'person' }, signing, await newBoxKeyPair(), Date.now()), kind: 'agent' };
     assert.equal((await post('/v1/auth/register', { bundle: forged, authKey: authKeyOf('bogdan', 'x') })).statusCode, 422);
 
     // The challenge that comes before each login is not an attempt yet, and leaves nothing.
@@ -253,7 +253,7 @@ test('a request is recorded all the same when its client hangs up before the ans
     const { port } = server.app.server.address() as AddressInfo;
     const signing = newSigningKeyPair();
     const body = JSON.stringify({
-      bundle: makeBundle({ username: 'ioana', displayName: 'Ioana', kind: 'person' }, signing, newBoxKeyPair(), Date.now()),
+      bundle: makeBundle({ username: 'ioana', displayName: 'Ioana', kind: 'person' }, signing, await newBoxKeyPair(), Date.now()),
       authKey: authKeyOf('ioana', 'a good password'),
     });
 
