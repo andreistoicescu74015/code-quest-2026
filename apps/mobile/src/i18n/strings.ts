@@ -45,8 +45,10 @@ const ro = {
   'tasks.reload': 'Reîncarcă',
 
   'status.created': 'Nealocat',
+  'status.assigned': 'Alocat',
   'status.damaged': 'Deteriorat',
   'status.overdue': 'Termen depășit',
+  'status.rejected': 'Respins',
 
   'task.title': 'Task',
   'task.deadline': 'Termen: {time}',
@@ -59,9 +61,26 @@ const ro = {
   'task.damaged.from': 'Istoricul acestui task nu mai trece verificarea de la poziția {seq} ({reason}). Se afișează starea de dinainte.',
   'task.history': 'Istoric',
   'task.history.create': '{name} a creat task-ul',
+  'task.history.assign': '{name} a alocat task-ul către {target}',
+  'task.history.delegate': '{name} a delegat task-ul către {target}',
   'task.history.verified': 'semnătură verificată',
   'task.history.rejected': 'Respins: {reason}.',
   'task.head': 'Istoric verificat până la poziția {seq}, amprenta {hash}.',
+  'task.heldBy': 'Acum la: {names}',
+  'task.delegations': 'Delegări: {used} din {most}',
+  'task.assign': 'Alocă task-ul',
+  'task.delegate': 'Deleagă task-ul',
+  'task.limitReached': 'Task-ul nu mai poate fi delegat: limita de {most} delegări a fost atinsă.',
+
+  'handover.title': 'Predă task-ul',
+  'handover.info.assign': 'Prima alocare, făcută de creator, nu consumă nicio delegare.',
+  'handover.info.delegate': 'Delegări folosite: {used} din {most}. Predarea aceasta consumă una.',
+  'handover.search': 'Caută contul care primește task-ul',
+  'handover.already': 'participă deja',
+  'handover.chosen': 'ales',
+  'handover.confirm': '{name} va primi task-ul și va putea citi tot istoricul lui.',
+  'handover.submit.assign': 'Alocă către {name}',
+  'handover.submit.delegate': 'Deleagă către {name}',
 
   'damage.wrong_task': 'evenimentul e al altui task',
   'damage.wrong_position': 'poziție greșită',
@@ -71,7 +90,11 @@ const ro = {
   'damage.unreadable': 'nu se poate decripta',
 
   'rejection.not_the_first_event': 'un task se creează o singură dată',
-  'rejection.wrong_recipients': 'destinatari greșiți',
+  'rejection.wrong_recipients': 'cheia a fost dată altor conturi decât ținta predării',
+  'rejection.not_a_participant': 'autorul nu participă la task',
+  'rejection.no_recipients': 'predarea nu are niciun destinatar',
+  'rejection.already_participant': 'destinatarul participă deja la task',
+  'rejection.limit_reached': 'limita de 3 delegări a fost atinsă',
 
   'newTask.title': 'Task nou',
   'newTask.name': 'Titlu',
@@ -88,6 +111,10 @@ const ro = {
   'error.title.empty': 'Scrie un titlu.',
   'error.deadline.format': 'Termenul nu are forma cerută.',
   'error.deadline.past': 'Termenul e în trecut.',
+  'error.stale_head': 'Task-ul s-a tot schimbat între timp. Încearcă din nou.',
+  'error.task_damaged': 'Istoricul task-ului nu trece verificarea, deci nu se scrie nimic în el.',
+  'error.not_found': 'Task-ul nu a fost găsit.',
+  'error.rule': 'Predarea nu e permisă: {reason}.',
 
   'people.title': 'Oameni',
   'people.search': 'Caută după nume',
@@ -201,8 +228,10 @@ const en: Record<Key, string> = {
   'tasks.reload': 'Reload',
 
   'status.created': 'Not assigned',
+  'status.assigned': 'Assigned',
   'status.damaged': 'Damaged',
   'status.overdue': 'Past its deadline',
+  'status.rejected': 'Rejected',
 
   'task.title': 'Task',
   'task.deadline': 'Deadline: {time}',
@@ -215,9 +244,26 @@ const en: Record<Key, string> = {
   'task.damaged.from': 'The history of this task fails verification from position {seq} ({reason}). The state before it is shown.',
   'task.history': 'History',
   'task.history.create': '{name} created the task',
+  'task.history.assign': '{name} assigned the task to {target}',
+  'task.history.delegate': '{name} delegated the task to {target}',
   'task.history.verified': 'signature verified',
   'task.history.rejected': 'Rejected: {reason}.',
   'task.head': 'History verified up to position {seq}, fingerprint {hash}.',
+  'task.heldBy': 'Now with: {names}',
+  'task.delegations': 'Delegations: {used} of {most}',
+  'task.assign': 'Assign the task',
+  'task.delegate': 'Delegate the task',
+  'task.limitReached': 'The task cannot be delegated any more: the limit of {most} delegations is reached.',
+
+  'handover.title': 'Hand the task over',
+  'handover.info.assign': 'The first assignment, made by the creator, uses no delegation.',
+  'handover.info.delegate': 'Delegations used: {used} of {most}. This hand-over uses one.',
+  'handover.search': 'Find the account that receives the task',
+  'handover.already': 'already takes part',
+  'handover.chosen': 'chosen',
+  'handover.confirm': '{name} will receive the task and will be able to read its whole history.',
+  'handover.submit.assign': 'Assign to {name}',
+  'handover.submit.delegate': 'Delegate to {name}',
 
   'damage.wrong_task': 'the event belongs to another task',
   'damage.wrong_position': 'wrong position',
@@ -227,7 +273,11 @@ const en: Record<Key, string> = {
   'damage.unreadable': 'it cannot be decrypted',
 
   'rejection.not_the_first_event': 'a task is created only once',
-  'rejection.wrong_recipients': 'wrong recipients',
+  'rejection.wrong_recipients': 'the key was given to accounts other than the target of the hand-over',
+  'rejection.not_a_participant': 'the author does not take part in the task',
+  'rejection.no_recipients': 'the hand-over has no recipient',
+  'rejection.already_participant': 'the recipient already takes part in the task',
+  'rejection.limit_reached': 'the limit of 3 delegations is reached',
 
   'newTask.title': 'New task',
   'newTask.name': 'Title',
@@ -244,6 +294,10 @@ const en: Record<Key, string> = {
   'error.title.empty': 'Write a title.',
   'error.deadline.format': 'The deadline does not have the required form.',
   'error.deadline.past': 'The deadline is in the past.',
+  'error.stale_head': 'The task kept changing in the meantime. Try again.',
+  'error.task_damaged': 'The history of the task fails verification, so nothing is written to it.',
+  'error.not_found': 'The task was not found.',
+  'error.rule': 'The hand-over is not allowed: {reason}.',
 
   'people.title': 'People',
   'people.search': 'Search by name',
@@ -327,8 +381,15 @@ export function t(key: StringKey, values: Record<string, string | number> = {}):
   return tables[language][key].replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
 }
 
-/** The text for the error code of a failed call, or a general one when the code has no text of its own. */
+/**
+ * The text for the error code of a failed call, or a general one when the code has no text of its own.
+ * A code of the form `rule.<rejection>` names the rule of a task that forbade the action.
+ */
 export function errorText(code: string): string {
+  if (code.startsWith('rule.')) {
+    const reason = `rejection.${code.slice('rule.'.length)}`;
+    return t('error.rule', { reason: t(reason in ro ? (reason as StringKey) : 'error.unknown') });
+  }
   const key = `error.${code}`;
   return t(key in ro ? (key as StringKey) : 'error.unknown');
 }

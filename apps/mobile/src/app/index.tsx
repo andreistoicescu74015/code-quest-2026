@@ -26,7 +26,7 @@ export default withSession(function TasksScreen({ session }) {
       ))}
       <View style={styles.links}>
         <View style={styles.link}>
-          <Button label={t('tasks.reload')} onPress={() => void refresh()} kind="text" />
+          <Button label={t('tasks.reload')} onPress={() => void refresh().catch(() => undefined)} kind="text" />
         </View>
         <View style={styles.link}>
           <Button label={t('home.people')} onPress={() => router.push('/people')} kind="tonal" />

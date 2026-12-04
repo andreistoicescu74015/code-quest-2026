@@ -1,3 +1,4 @@
+import { MOST_DELEGATIONS } from '@cq/protocol';
 import type { Account, TaskView } from '@cq/protocol';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -19,7 +20,7 @@ export function nameOf(accountId: string, accounts: Record<string, Account>, myI
   return accountId === myId ? `${name} (${t('task.you')})` : name;
 }
 
-/** A task as a card: what it is, when it is due, where it stands, and who made it. */
+/** A task as a card: what it is, when it is due, where it stands, who has it and who made it. */
 export function TaskCard({ task, accounts, myId, onPress }: Props) {
   const theme = useTheme();
   const unreadable = task.creator === '';
@@ -34,14 +35,22 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
         </Text>
       )}
       <View style={styles.labels}>
-        {!unreadable && <StatusLabel text={t(`status.${task.status}`)} tone="neutral" />}
+        {!unreadable && <StatusLabel text={t(`status.${task.status}`)} tone={task.status === 'created' ? 'neutral' : 'info'} />}
         {overdue && <StatusLabel text={t('status.overdue')} tone="warning" />}
         {task.damage && <StatusLabel text={t('status.damaged')} tone="error" filled />}
       </View>
       {!unreadable && (
-        <Text style={[Type.small, { color: theme.textSecondary }]}>
-          {t('task.createdBy', { name: nameOf(task.creator, accounts, myId), time: formatDateTime(task.createdAt) })}
-        </Text>
+        <>
+          <Text style={[Type.small, { color: theme.text }]}>
+            {t('task.heldBy', { names: task.holders.map((holder) => nameOf(holder, accounts, myId)).join(', ') })}
+          </Text>
+          <Text style={[Type.small, { color: theme.textSecondary }]}>
+            {t('task.delegations', { used: task.delegationsUsed, most: MOST_DELEGATIONS })}
+          </Text>
+          <Text style={[Type.small, { color: theme.textSecondary }]}>
+            {t('task.createdBy', { name: nameOf(task.creator, accounts, myId), time: formatDateTime(task.createdAt) })}
+          </Text>
+        </>
       )}
     </>
   );

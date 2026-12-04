@@ -12,15 +12,19 @@ import {
   SyncResponse,
   toB64u,
   unwrapKey,
+  whyNotHandOver,
   wrapInfo,
   wrapKey,
 } from '@cq/protocol';
-import type { Account, TaskView } from '@cq/protocol';
+import type { Account, Body, TaskView } from '@cq/protocol';
 import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ApiFailure, call } from '@/lib/api';
 import type { OpenSession } from '@/lib/session';
+
+/** How many times an event is made again for a new position when somebody else wrote first. */
+const ATTEMPTS = 3;
 
 type TasksValue = {
   /** The newest first. A task whose history fails verification is in the list too, marked as damaged. */
@@ -31,8 +35,10 @@ type TasksValue = {
   state: 'loading' | 'ready' | 'unreachable';
   /** The error code of the last failed call, for the interface to put into words. */
   failure: string | null;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<TaskView[]>;
   createTask: (fields: { title: string; description: string; deadline: number }) => Promise<string>;
+  /** Hands a task over to an account. Refuses with the code `rule.<rejection>` when a rule of the task forbids it. */
+  handOver: (taskId: string, target: Account) => Promise<void>;
 };
 
 const TasksContext = createContext<TasksValue | null>(null);
@@ -52,7 +58,7 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
   // The unwrapped keys of the tasks. They live in memory only.
   const taskKeys = useRef(new Map<string, Uint8Array>());
 
-  const refresh = async (): Promise<void> => {
+  const refresh = async (): Promise<TaskView[]> => {
     try {
       const answer = await call('GET', '/v1/sync?cursor=0', SyncResponse, { token: session.token });
 
@@ -68,7 +74,9 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
           if (key) taskKeys.current.set(task.taskId, key);
         }
         // Without a key that opens it the task cannot be read, and readTask reports it as damaged.
-        views.push(readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => known[id]?.signPub));
+        const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => known[id]?.signPub);
+        // A task is listed for its participants. One whose history cannot be read is listed too, as damaged.
+        if (view.creator === '' || view.participants.includes(me.id)) views.push(view);
       }
       views.sort((a, b) => b.createdAt - a.createdAt);
 
@@ -76,14 +84,16 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       setTasks(views);
       setState('ready');
       setFailure(null);
+      return views;
     } catch (error) {
       setState('unreachable');
       setFailure(error instanceof ApiFailure ? error.code : 'unknown');
+      throw error;
     }
   };
 
   useEffect(() => {
-    void refresh();
+    refresh().catch(() => undefined);
     // Runs once for this account: the provider is created again when another account logs in.
   }, []);
 
@@ -105,5 +115,54 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     return taskId;
   };
 
-  return <TasksContext value={{ tasks, accounts, state, failure, refresh, createTask }}>{children}</TasksContext>;
+  /**
+   * Writes an event at the end of a task. `prepare` looks at the newest state and says what to write,
+   * or throws when the rules of the task do not allow it. When somebody else wrote first, the server
+   * answers `stale_head`: the state is read again and the event is made again for the new position.
+   */
+  const append = async (
+    taskId: string,
+    prepare: (task: TaskView, taskKey: Uint8Array) => Promise<{ body: Body; recipients: Account[] }>,
+  ): Promise<void> => {
+    let views = await refresh();
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+      const task = views.find((candidate) => candidate.taskId === taskId);
+      const taskKey = taskKeys.current.get(taskId);
+      if (!task?.head || !taskKey) throw new ApiFailure(0, 'not_found', 'The task is not on this device.');
+      // Nothing is written on top of a history that does not verify.
+      if (task.damage) throw new ApiFailure(0, 'task_damaged', 'The history of the task fails verification.');
+
+      const { body, recipients } = await prepare(task, taskKey);
+      const event = sealEvent(
+        { taskId, seq: task.head.seq + 1, prev: task.head.hash, author: me.id, createdAt: Date.now(), recipients: recipients.map((account) => account.id) },
+        body,
+        taskKey,
+        session.keys.signSecret,
+      );
+      const grants = [];
+      for (const recipient of recipients) {
+        grants.push({ account: recipient.id, wrap: toB64u(await wrapKey(fromB64u(recipient.boxPub), taskKey, wrapInfo(taskId, recipient.id))) });
+      }
+      try {
+        await call('POST', `/v1/tasks/${taskId}/events`, AppendResponse, { token: session.token, body: { event, grants } });
+        await refresh();
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiFailure) || error.code !== 'stale_head') throw error;
+        views = await refresh();
+      }
+    }
+    throw new ApiFailure(409, 'stale_head', 'The task kept changing.');
+  };
+
+  const handOver: TasksValue['handOver'] = (taskId, target) =>
+    append(taskId, async (task) => {
+      // The key is wrapped only for an account whose key bundle verifies against its id.
+      if (!isAccountValid(target)) throw new ApiFailure(0, 'bad_answer', 'The keys of the account fail verification.');
+      const rejection = whyNotHandOver(task, me.id, [target.id]);
+      if (rejection) throw new ApiFailure(0, `rule.${rejection}`, 'A rule of the task forbids this hand-over.');
+      return { body: { type: 'handover', target: { kind: 'account', id: target.id } }, recipients: [target] };
+    });
+
+  return <TasksContext value={{ tasks, accounts, state, failure, refresh, createTask, handOver }}>{children}</TasksContext>;
 }

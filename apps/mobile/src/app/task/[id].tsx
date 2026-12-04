@@ -1,9 +1,10 @@
-import { fromB64u, toHex } from '@cq/protocol';
+import { fromB64u, MOST_DELEGATIONS, toHex } from '@cq/protocol';
 import type { HistoryItem } from '@cq/protocol';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { nameOf, TaskCard } from '@/components/TaskCard';
 import { t } from '@/i18n/strings';
@@ -14,6 +15,7 @@ import { Radius, Spacing, Type, useTheme } from '@/theme';
 
 export default withSession(function TaskScreen({ session }) {
   const theme = useTheme();
+  const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { tasks, accounts } = useTasks();
   const task = tasks.find((candidate) => candidate.taskId === id);
@@ -27,8 +29,19 @@ export default withSession(function TaskScreen({ session }) {
     );
   }
 
+  const name = (accountId: string): string => nameOf(accountId, accounts, myId);
+
   /** What an event did, in words. */
-  const describe = (item: HistoryItem): string => t('task.history.create', { name: nameOf(item.author, accounts, myId) });
+  const describe = (item: HistoryItem): string => {
+    if (item.body.type === 'create') return t('task.history.create', { name: name(item.author) });
+    const handover = task.handovers.find((candidate) => candidate.seq === item.seq);
+    const key = handover?.kind === 'assignment' ? 'task.history.assign' : 'task.history.delegate';
+    return t(key, { name: name(item.author), target: name(item.body.target.id) });
+  };
+
+  // The one action of the screen: handing the task over, while the rules still allow it.
+  const canWrite = task.damage === null && task.participants.includes(myId);
+  const limitReached = canWrite && task.status !== 'created' && task.delegationsUsed >= MOST_DELEGATIONS;
 
   return (
     <Screen>
@@ -44,6 +57,11 @@ export default withSession(function TaskScreen({ session }) {
 
       <TaskCard task={task} accounts={accounts} myId={myId} />
 
+      {canWrite && !limitReached && (
+        <Button label={t(task.status === 'created' ? 'task.assign' : 'task.delegate')} onPress={() => router.push(`/task/handover/${task.taskId}`)} />
+      )}
+      {limitReached && <Banner kind="info" text={t('task.limitReached', { most: MOST_DELEGATIONS })} />}
+
       {task.creator !== '' && (
         <View style={styles.section}>
           <Text style={[Type.label, { color: theme.textSecondary }]}>{t('task.description')}</Text>
@@ -57,7 +75,9 @@ export default withSession(function TaskScreen({ session }) {
         <View style={styles.section}>
           <Text style={[Type.label, { color: theme.textSecondary }]}>{t('task.history')}</Text>
           {task.history.map((item) => (
-            <View key={item.seq} style={[styles.event, { backgroundColor: theme.surface, borderColor: theme.outlineVariant }]}>
+            <View
+              key={item.seq}
+              style={[styles.event, { backgroundColor: theme.surface, borderColor: item.rejected ? theme.error : theme.outlineVariant }]}>
               <Text style={[Type.body, { color: theme.text }]}>{describe(item)}</Text>
               <Text style={[Type.small, { color: theme.textSecondary }]}>
                 {formatDateTime(item.createdAt)}, {t('task.history.verified')}
