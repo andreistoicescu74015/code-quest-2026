@@ -9,7 +9,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (
@@ -37,6 +37,40 @@ const SCHEMA = `
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
   ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS task (
+    id TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL REFERENCES account (id),
+    created_at INTEGER NOT NULL,
+    head_seq INTEGER NOT NULL,
+    head_hash BLOB NOT NULL
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS task_event (
+    change_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL REFERENCES task (id),
+    seq INTEGER NOT NULL,
+    prev BLOB NOT NULL,
+    hash BLOB NOT NULL,
+    author_id TEXT NOT NULL REFERENCES account (id),
+    created_at INTEGER NOT NULL,
+    received_at INTEGER NOT NULL,
+    recipients TEXT NOT NULL,
+    nonce BLOB NOT NULL,
+    ciphertext BLOB NOT NULL,
+    sig BLOB NOT NULL,
+    UNIQUE (task_id, seq)
+  ) STRICT;
+
+  CREATE TABLE IF NOT EXISTS task_grant (
+    task_id TEXT NOT NULL REFERENCES task (id),
+    account_id TEXT NOT NULL REFERENCES account (id),
+    wrap BLOB NOT NULL,
+    change_id INTEGER NOT NULL REFERENCES task_event (change_id),
+    PRIMARY KEY (task_id, account_id)
+  ) STRICT;
+
+  CREATE INDEX IF NOT EXISTS task_grant_by_account ON task_grant (account_id);
 `;
 
 /**
@@ -148,4 +182,105 @@ export function accountOfSession(db: Db, tokenHash: Buffer, now: number): Accoun
 
 export function deleteSession(db: Db, tokenHash: Buffer): void {
   db.prepare('DELETE FROM session WHERE token_hash = ?').run(tokenHash);
+}
+
+// Tasks. The server stores the events of a task without being able to read their bodies.
+
+export type EventRow = {
+  change_id: number;
+  task_id: string;
+  seq: number;
+  prev: Buffer;
+  hash: Buffer;
+  author_id: string;
+  created_at: number;
+  received_at: number;
+  /** A JSON list of account ids, as signed by the author. */
+  recipients: string;
+  nonce: Buffer;
+  ciphertext: Buffer;
+  sig: Buffer;
+};
+
+export type NewEvent = Omit<EventRow, 'change_id' | 'received_at' | 'recipients'> & { recipients: string[] };
+export type NewGrant = { account_id: string; wrap: Buffer };
+
+export type AppendOutcome =
+  | { outcome: 'stored' | 'repeated'; changeId: number }
+  | { outcome: 'task_exists' | 'not_found' | 'not_reader' | 'stale_head' | 'task_full' | 'grant_mismatch' };
+
+/**
+ * Stores an event at the end of the chain of its task, with the wrapped keys it brings.
+ * Everything checked here is structure: the server does not read the body of the event.
+ * The whole step is one transaction, so two events sent at the same moment end in one order.
+ */
+export function appendEvent(db: Db, event: NewEvent, grants: NewGrant[], mostEvents: number, now: number): AppendOutcome {
+  return db.transaction((): AppendOutcome => {
+    const task = db.prepare('SELECT head_seq, head_hash FROM task WHERE id = ?').get(event.task_id) as { head_seq: number; head_hash: Buffer } | undefined;
+    const holders = new Set((db.prepare('SELECT account_id FROM task_grant WHERE task_id = ?').all(event.task_id) as { account_id: string }[]).map((row) => row.account_id));
+
+    if (event.seq > 0 && !task) return { outcome: 'not_found' };
+    if (event.seq > 0 && !holders.has(event.author_id)) return { outcome: 'not_reader' };
+
+    // The same event sent again, for instance after a lost answer, is accepted once more and stored once.
+    const stored = db.prepare('SELECT change_id, hash FROM task_event WHERE task_id = ? AND seq = ?').get(event.task_id, event.seq) as { change_id: number; hash: Buffer } | undefined;
+    if (stored?.hash.equals(event.hash)) return { outcome: 'repeated', changeId: stored.change_id };
+
+    if (event.seq === 0) {
+      if (task) return { outcome: 'task_exists' };
+      if (!event.prev.equals(Buffer.alloc(32))) return { outcome: 'stale_head' };
+    } else if (task) {
+      if (event.seq !== task.head_seq + 1 || !event.prev.equals(task.head_hash)) return { outcome: 'stale_head' };
+      if (event.seq >= mostEvents) return { outcome: 'task_full' };
+    }
+
+    // The wrapped keys have to be exactly for the signed recipients that hold none yet, and for existing accounts.
+    const needed = event.recipients.filter((id) => !holders.has(id));
+    const granted = grants.map((grant) => grant.account_id);
+    const known = (id: string): boolean => db.prepare('SELECT 1 FROM account WHERE id = ?').get(id) !== undefined;
+    if (granted.length !== needed.length || new Set(granted).size !== granted.length) return { outcome: 'grant_mismatch' };
+    if (!granted.every((id) => needed.includes(id)) || !event.recipients.every(known)) return { outcome: 'grant_mismatch' };
+
+    if (event.seq === 0) {
+      db.prepare('INSERT INTO task (id, creator_id, created_at, head_seq, head_hash) VALUES (?, ?, ?, ?, ?)').run(event.task_id, event.author_id, now, 0, event.hash);
+    } else {
+      db.prepare('UPDATE task SET head_seq = ?, head_hash = ? WHERE id = ?').run(event.seq, event.hash, event.task_id);
+    }
+    const changeId = Number(
+      db
+        .prepare(
+          `INSERT INTO task_event (task_id, seq, prev, hash, author_id, created_at, received_at, recipients, nonce, ciphertext, sig)
+           VALUES (@task_id, @seq, @prev, @hash, @author_id, @created_at, @received_at, @recipients, @nonce, @ciphertext, @sig)`,
+        )
+        .run({ ...event, recipients: JSON.stringify(event.recipients), received_at: now }).lastInsertRowid,
+    );
+    for (const grant of grants) {
+      db.prepare('INSERT INTO task_grant (task_id, account_id, wrap, change_id) VALUES (?, ?, ?, ?)').run(event.task_id, grant.account_id, grant.wrap, changeId);
+    }
+    return { outcome: 'stored', changeId };
+  })();
+}
+
+export type SyncedRows = { cursor: number; tasks: { taskId: string; wrap: Buffer | null; events: EventRow[] }[] };
+
+/**
+ * What is new for an account since a cursor. For a task the account was given after the cursor,
+ * the wrapped key and the whole history. For a task it already had, the events after the cursor.
+ */
+export function changesFor(db: Db, accountId: string, cursor: number): SyncedRows {
+  const newest = (db.prepare('SELECT coalesce(max(change_id), 0) AS newest FROM task_event').get() as { newest: number }).newest;
+  const grants = db.prepare('SELECT task_id, wrap, change_id FROM task_grant WHERE account_id = ?').all(accountId) as { task_id: string; wrap: Buffer; change_id: number }[];
+  const tasks = [];
+  for (const grant of grants) {
+    const isNew = grant.change_id > cursor;
+    const events = db
+      .prepare('SELECT * FROM task_event WHERE task_id = ? AND change_id > ? ORDER BY seq')
+      .all(grant.task_id, isNew ? 0 : cursor) as EventRow[];
+    if (events.length > 0) tasks.push({ taskId: grant.task_id, wrap: isNew ? grant.wrap : null, events });
+  }
+  return { cursor: newest, tasks };
+}
+
+export function accountsByIds(db: Db, ids: string[]): AccountRow[] {
+  return ids.map((id) => accountById(db, id)).filter((row) => row !== undefined);
 }

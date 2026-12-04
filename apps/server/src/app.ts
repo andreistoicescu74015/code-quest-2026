@@ -14,6 +14,7 @@ import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
 import { accountRoutes } from './routes/accounts.ts';
 import { authRoutes } from './routes/auth.ts';
+import { taskRoutes } from './routes/tasks.ts';
 
 /** The browser client is served by the Expo development server on the laptop. */
 const WEB_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:8081'];
@@ -65,6 +66,7 @@ export async function buildApp(db: Db, options: { log: boolean } = { log: true }
 
   authRoutes(app, db, new Challenges());
   accountRoutes(app, db);
+  taskRoutes(app, db);
 
   // For now the socket only answers a greeting and stays open, which is what the self-test
   // of the client needs. Authentication and the "changed" signal come with the next slices.

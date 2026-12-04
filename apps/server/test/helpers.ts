@@ -5,7 +5,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { accountIdOf, authKeyOf, makeBundle, newBoxKeyPair, newSigningKeyPair, signLogin } from '@cq/protocol';
+import {
+  accountIdOf,
+  authKeyOf,
+  makeBundle,
+  newBoxKeyPair,
+  newSigningKeyPair,
+  NO_PREVIOUS_EVENT,
+  randomBytes,
+  sealEvent,
+  signLogin,
+  toB64u,
+  wrapInfo,
+  wrapKey,
+} from '@cq/protocol';
 import type { KeyPair } from '@cq/protocol';
 import type { FastifyInstance } from 'fastify';
 
@@ -45,6 +58,20 @@ export async function register(app: FastifyInstance, username: string, displayNa
   });
   if (response.statusCode !== 201) throw new Error(`register ${username}: ${response.statusCode} ${response.body}`);
   return { username, password, id: accountIdOf(signing.publicKey), signing, box, token: response.json().token };
+}
+
+/** A task as its creator's device makes it: a new key, the first event, and the key wrapped for the creator. */
+export async function newTaskRequest(device: Device, title: string, description = 'A description.') {
+  const taskId = toB64u(randomBytes(16));
+  const taskKey = randomBytes(32);
+  const event = sealEvent(
+    { taskId, seq: 0, prev: NO_PREVIOUS_EVENT, author: device.id, createdAt: Date.now(), recipients: [device.id] },
+    { type: 'create', title, description, deadline: Date.now() + 86_400_000 },
+    taskKey,
+    device.signing.secretKey,
+  );
+  const wrap = toB64u(await wrapKey(device.box.publicKey, taskKey, wrapInfo(taskId, device.id)));
+  return { taskId, taskKey, payload: { event, grants: [{ account: device.id, wrap }] } };
 }
 
 /** The two requests of a login. Returns the answer of the second. */
