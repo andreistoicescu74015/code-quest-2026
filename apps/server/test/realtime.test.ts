@@ -144,6 +144,24 @@ test('a first message that is not the token of an open session closes the socket
   }
 });
 
+test('a first message longer than 1 KB is refused before it is read', async () => {
+  const server = await startTestServer();
+  try {
+    const ana = await register(server.app, 'ana');
+    // 1024 bytes are still read, and refused for what they are. One byte more ends the socket with the code for a message that is too big.
+    const atTheLimit = await connect(server.app, 'x'.repeat(1024));
+    const overTheLimit = await connect(server.app, 'x'.repeat(1025));
+    assert.equal(await closeCode(atTheLimit), 4401);
+    assert.equal(await closeCode(overTheLimit), 1009);
+    // A token padded past the limit does not open a session either.
+    const padded = await connect(server.app, JSON.stringify({ type: 'auth', token: ana.token, padding: 'x'.repeat(1024) }));
+    assert.equal(await closeCode(padded), 1009);
+    assert.deepEqual(padded.messages, []);
+  } finally {
+    await stop(server);
+  }
+});
+
 test('a socket that presents nothing for 5 seconds is closed with code 4408', async (t) => {
   const server = await startTestServer();
   try {
