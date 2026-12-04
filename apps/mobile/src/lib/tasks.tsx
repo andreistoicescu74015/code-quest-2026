@@ -345,8 +345,13 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
         taskKey,
         session.keys.signSecret,
       );
+      // The server keeps one wrapped key for an account in a task, the one that came with the first event that named
+      // the account, also when every client rejected that event. It refuses a second one, so none is made for a
+      // recipient that an earlier event of the history names.
+      const holdsKey = new Set(task.history.flatMap((item) => item.recipients));
       const grants = [];
       for (const recipient of recipients) {
+        if (holdsKey.has(recipient.id)) continue;
         grants.push({ account: recipient.id, wrap: toB64u(await wrapKey(fromB64u(recipient.boxPub), taskKey, wrapInfo(taskId, recipient.id))) });
       }
       try {
