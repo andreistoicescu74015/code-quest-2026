@@ -1,16 +1,21 @@
 // Attacks for the demo, carried out by someone who controls the server and its database.
 // Each one shows a defence of the clients. Run from apps/server, with the passphrase of the
-// database in CQ_DB_PASSPHRASE:
+// database in CQ_DB_PASSPHRASE. The server can be running.
 //
 //   node scripts/attack.ts swap-key <username>     replace the encryption key of an account with the attacker's
 //   node scripts/attack.ts restore-key <username>  put the real key back
+//   node scripts/attack.ts read-tasks              print everything the database holds about tasks
+//   node scripts/attack.ts flip-byte               change one byte of the newest stored event
+//   node scripts/attack.ts restore-byte            put the byte back
+//   node scripts/attack.ts forge-event             append an event to the newest task in the name of its creator
+//   node scripts/attack.ts remove-forged           remove that event
 
-import { newBoxKeyPair } from '@cq/protocol';
+import { eventHash, fromB64u, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
 
-import { accountByUsername, databaseKey, masterKey, openDatabase } from '../src/db.ts';
-import type { Db } from '../src/db.ts';
+import { accountById, accountByUsername, databaseKey, masterKey, openDatabase } from '../src/db.ts';
+import type { Db, EventRow } from '../src/db.ts';
 
-const [command, username] = process.argv.slice(2);
+const [command, argument] = process.argv.slice(2);
 const passphrase = process.env.CQ_DB_PASSPHRASE;
 if (!passphrase) throw new Error('Set CQ_DB_PASSPHRASE to the passphrase of the database.');
 const dataDir = process.env.CQ_DATA_DIR ?? 'data';
@@ -22,23 +27,108 @@ function account(database: Db, name: string | undefined) {
   return found;
 }
 
-if (command === 'swap-key') {
-  // The attacker wants the next task key that is wrapped for this account to be wrapped for a key of their own.
-  const victim = account(db, username);
-  const mine = newBoxKeyPair();
-  db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run(`attack.box_pub.${victim.id}`, victim.box_pub.toString('hex'));
-  db.prepare('UPDATE account SET box_pub = ? WHERE id = ?').run(Buffer.from(mine.publicKey), victim.id);
-  console.log(`The encryption key of ${victim.username} is now the attacker's.`);
-  console.log('A client that asks for this account receives a key bundle whose signature no longer verifies, and refuses it.');
-} else if (command === 'restore-key') {
-  const victim = account(db, username);
-  const saved = db.prepare('SELECT value FROM meta WHERE key = ?').get(`attack.box_pub.${victim.id}`) as { value: string } | undefined;
-  if (!saved) throw new Error('No key was swapped for this account.');
-  db.prepare('UPDATE account SET box_pub = ? WHERE id = ?').run(Buffer.from(saved.value, 'hex'), victim.id);
-  db.prepare('DELETE FROM meta WHERE key = ?').run(`attack.box_pub.${victim.id}`);
-  console.log(`The encryption key of ${victim.username} is the real one again.`);
-} else {
-  console.log('Usage: node scripts/attack.ts swap-key <username> | restore-key <username>');
+const nameOf = (id: string): string => accountById(db, id)?.username ?? id;
+const note = (key: string): string | undefined => (db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value;
+const keep = (key: string, value: string): void => void db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, value);
+const drop = (key: string): void => void db.prepare('DELETE FROM meta WHERE key = ?').run(key);
+
+function newestEvent(): EventRow {
+  const row = db.prepare('SELECT * FROM task_event ORDER BY change_id DESC LIMIT 1').get() as EventRow | undefined;
+  if (!row) throw new Error('The database holds no task yet.');
+  return row;
+}
+
+const commands: Record<string, () => void> = {
+  'swap-key': () => {
+    // The attacker wants the next task key that is wrapped for this account to be wrapped for a key of their own.
+    const victim = account(db, argument);
+    const mine = newBoxKeyPair();
+    db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run(`attack.box_pub.${victim.id}`, victim.box_pub.toString('hex'));
+    db.prepare('UPDATE account SET box_pub = ? WHERE id = ?').run(Buffer.from(mine.publicKey), victim.id);
+    console.log(`The encryption key of ${victim.username} is now the attacker's.`);
+    console.log('A client that asks for this account receives a key bundle whose signature no longer verifies, and refuses it.');
+  },
+
+  'restore-key': () => {
+    const victim = account(db, argument);
+    const saved = note(`attack.box_pub.${victim.id}`);
+    if (!saved) throw new Error('No key was swapped for this account.');
+    db.prepare('UPDATE account SET box_pub = ? WHERE id = ?').run(Buffer.from(saved, 'hex'), victim.id);
+    drop(`attack.box_pub.${victim.id}`);
+    console.log(`The encryption key of ${victim.username} is the real one again.`);
+  },
+
+  'read-tasks': () => {
+    // With the database open and decrypted, this is all there is to read about tasks.
+    const rows = db.prepare('SELECT * FROM task_event ORDER BY change_id').all() as EventRow[];
+    for (const row of rows) {
+      const recipients = (JSON.parse(row.recipients) as string[]).map(nameOf).join(', ') || 'nobody';
+      console.log(`task ${row.task_id}  event ${row.seq}  written by ${nameOf(row.author_id)}  gives the task to: ${recipients}`);
+      console.log(`  body, ${row.ciphertext.length} bytes: ${row.ciphertext.subarray(0, 40).toString('hex')}...`);
+    }
+    console.log(`${rows.length} events. The titles, the descriptions and the deadlines are inside the bodies, which no key on the server opens.`);
+  },
+
+  'flip-byte': () => {
+    const event = newestEvent();
+    if (note('attack.flipped')) throw new Error('A byte is already flipped. Run restore-byte first.');
+    keep('attack.flipped', `${event.change_id}:${event.ciphertext.toString('hex')}`);
+    const changed = Buffer.from(event.ciphertext);
+    changed[0] ^= 1;
+    db.prepare('UPDATE task_event SET ciphertext = ? WHERE change_id = ?').run(changed, event.change_id);
+    console.log(`One byte of event ${event.seq} of task ${event.task_id} was changed.`);
+    console.log('A client that reads this task finds that the signature of the event no longer verifies, and marks the task as damaged.');
+  },
+
+  'restore-byte': () => {
+    const saved = note('attack.flipped');
+    if (!saved) throw new Error('No byte was flipped.');
+    const [changeId, hex] = saved.split(':');
+    db.prepare('UPDATE task_event SET ciphertext = ? WHERE change_id = ?').run(Buffer.from(hex, 'hex'), Number(changeId));
+    drop('attack.flipped');
+    console.log('The stored event is as its author wrote it again.');
+  },
+
+  'forge-event': () => {
+    // The attacker continues the chain correctly and names the creator as the author,
+    // but has neither the signing key of the creator nor the key of the task.
+    const last = newestEvent();
+    if (note('attack.forged')) throw new Error('A forged event is already stored. Run remove-forged first.');
+    const task = db.prepare('SELECT * FROM task WHERE id = ?').get(last.task_id) as { id: string; creator_id: string; head_seq: number; head_hash: Buffer };
+    const forged = sealEvent(
+      { taskId: task.id, seq: task.head_seq + 1, prev: toB64u(task.head_hash), author: task.creator_id, createdAt: Date.now(), recipients: [] },
+      { type: 'create', title: 'Transfer urgent', description: 'Trimite parola contului.', deadline: Date.now() },
+      randomBytes(32),
+      newSigningKeyPair().secretKey,
+    );
+    const hash = Buffer.from(fromB64u(eventHash(forged)));
+    const inserted = db
+      .prepare(
+        `INSERT INTO task_event (task_id, seq, prev, hash, author_id, created_at, received_at, recipients, nonce, ciphertext, sig)
+         VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`,
+      )
+      .run(task.id, forged.seq, task.head_hash, hash, task.creator_id, forged.createdAt, Date.now(), Buffer.from(fromB64u(forged.nonce)), Buffer.from(fromB64u(forged.ciphertext)), Buffer.from(fromB64u(forged.sig)));
+    keep('attack.forged', `${inserted.lastInsertRowid}:${task.id}:${task.head_seq}:${task.head_hash.toString('hex')}`);
+    db.prepare('UPDATE task SET head_seq = ?, head_hash = ? WHERE id = ?').run(forged.seq, hash, task.id);
+    console.log(`An event was added to task ${task.id} in the name of ${nameOf(task.creator_id)}.`);
+    console.log('A client that reads this task finds that the event is not signed by its author, shows the state before it and marks the task as damaged.');
+  },
+
+  'remove-forged': () => {
+    const saved = note('attack.forged');
+    if (!saved) throw new Error('No forged event is stored.');
+    const [changeId, taskId, headSeq, headHash] = saved.split(':');
+    db.prepare('DELETE FROM task_event WHERE change_id = ?').run(Number(changeId));
+    db.prepare('UPDATE task SET head_seq = ?, head_hash = ? WHERE id = ?').run(Number(headSeq), Buffer.from(headHash, 'hex'), taskId);
+    drop('attack.forged');
+    console.log('The forged event was removed.');
+  },
+};
+
+const run = command ? commands[command] : undefined;
+if (run) run();
+else {
+  console.log(`Usage: node scripts/attack.ts <${Object.keys(commands).join(' | ')}> [username]`);
   process.exitCode = 1;
 }
 
