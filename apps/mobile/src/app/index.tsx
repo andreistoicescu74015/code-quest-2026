@@ -39,6 +39,9 @@ export default withSession(function TasksScreen({ session }) {
           <Button label={t('home.people')} onPress={() => router.push('/people')} kind="tonal" />
         </View>
         <View style={styles.link}>
+          <Button label={t('home.groups')} onPress={() => router.push('/groups')} kind="tonal" />
+        </View>
+        <View style={styles.link}>
           <Button label={t('home.profile')} onPress={() => router.push('/profile')} kind="tonal" />
         </View>
       </View>

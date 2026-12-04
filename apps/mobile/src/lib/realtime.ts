@@ -4,6 +4,7 @@
 import { SocketMessage } from '@cq/protocol';
 import { AppState } from 'react-native';
 
+import { noteSessionExpired } from '@/lib/api';
 import { socketUrl } from '@/lib/config';
 
 /**
@@ -67,6 +68,8 @@ export function openChannel(token: string, onSignal: () => void, onLive: (live: 
       onLive(false);
       if (event.code === SESSION_OVER) {
         sessionOver = true;
+        // The server closed the channel because it no longer knows the session. The device ends it, so the user lands on the login screen.
+        noteSessionExpired();
         return;
       }
       timer = setTimeout(connect, wait);

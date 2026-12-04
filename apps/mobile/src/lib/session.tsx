@@ -14,10 +14,10 @@ import {
   signLogin,
 } from '@cq/protocol';
 import type { AccountKeys } from '@cq/protocol';
-import { createContext, use, useEffect, useState } from 'react';
+import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { ApiFailure, call } from '@/lib/api';
+import { ApiFailure, call, onSessionExpired } from '@/lib/api';
 import { deviceAccounts, loadKeys, saveDeviceAccount } from '@/lib/device';
 import { addLogEntry } from '@/lib/log';
 import { readStored, writeStored } from '@/lib/store';
@@ -31,6 +31,13 @@ type SessionValue = {
   register: (username: string, displayName: string, password: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /**
+   * Drops the session on this device, the stored token and the state, without calling the server.
+   * The reason `expired` is for a session that the server no longer knows.
+   */
+  endSession: (reason?: 'expired') => Promise<void>;
+  /** `expired` from the moment a session ended for that reason until somebody logs in, for the login screen to say so. */
+  ended: 'expired' | null;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -94,9 +101,26 @@ async function restore(): Promise<OpenSession | null> {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<OpenSession | null | undefined>(undefined);
+  const [ended, setEnded] = useState<'expired' | null>(null);
+  // The live session, for the handler below: it is registered once and must not read a session from an old render.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   useEffect(() => {
     restore().then(setSession, () => setSession(null));
+  }, []);
+
+  // A call with the token refused 401, or the channel closed 4401: the server no longer knows the session.
+  // The device ends it with the reason `expired`, so the user lands on the login screen with the notice.
+  // When nobody is logged in (the start-up check of a stored session that is simply gone) nothing is shown.
+  useEffect(() => {
+    onSessionExpired(() => {
+      if (!sessionRef.current) return;
+      void writeSession(null);
+      setEnded('expired');
+      setSession(null);
+    });
+    return () => onSessionExpired(null);
   }, []);
 
   const value: SessionValue = {
@@ -113,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await saveDeviceAccount({ id: accountIdOf(signing.publicKey), username, displayName }, keys);
       await remember(opened);
       void addLogEntry(opened.account.id, { kind: 'register' });
+      setEnded(null);
       setSession(opened);
     },
 
@@ -127,6 +152,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const opened = checkedSession(answer, keys);
       await remember(opened);
       void addLogEntry(opened.account.id, { kind: 'login' });
+      setEnded(null);
       setSession(opened);
     },
 
@@ -138,8 +164,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await addLogEntry(session.account.id, { kind: 'logout' });
       }
       await writeSession(null);
+      setEnded(null);
       setSession(null);
     },
+
+    async endSession(reason) {
+      await writeSession(null);
+      setEnded(reason ?? null);
+      setSession(null);
+    },
+
+    ended,
   };
 
   return <SessionContext value={value}>{children}</SessionContext>;

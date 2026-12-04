@@ -46,7 +46,8 @@ export default withSession(function TaskScreen({ session }) {
     if (item.body.type === 'complete') return t('task.history.complete', { name: name(item.author) });
     const handover = task.handovers.find((candidate) => candidate.seq === item.seq);
     const key = handover?.kind === 'assignment' ? 'task.history.assign' : 'task.history.delegate';
-    return t(key, { name: name(item.author), target: name(item.body.target.id) });
+    const { target } = item.body;
+    return t(key, { name: name(item.author), target: target.kind === 'group' ? t('chain.group', { name: target.roster.roster.name }) : name(target.id) });
   };
 
   // The two actions of the screen, handing the task over and completing it, are for a participant

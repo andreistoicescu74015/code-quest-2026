@@ -49,10 +49,20 @@ export default withSession(function LogScreen({ session }) {
         return t(`log.${entry.kind}`, { task: titleOf(entry.taskId) });
       case 'task.handover':
         return t('log.task.handover', { task: titleOf(entry.taskId), name: displayNameOf(entry.accountId, accounts) });
+      case 'task.handover.group': {
+        // The name of the group is in the roster that the hand-over carries. Without the task, the group is named by the start of its id.
+        const target = tasks.find((task) => task.taskId === entry.taskId)?.handovers.find((handover) => handover.target.id === entry.groupId)?.target;
+        return t('log.task.handover.group', { task: titleOf(entry.taskId), name: target?.kind === 'group' ? target.roster.roster.name : entry.groupId.slice(0, 8) });
+      }
+      // A refused roster is named by the start of the id of its group: the name inside it is not one to repeat.
+      case 'check.roster':
+        return t('log.check.roster', { id: entry.groupId.slice(0, 8), reason: t(`group.fault.${entry.reason}`) });
       case 'refused':
         return t('log.refused', { task: titleOf(entry.taskId), reason: t(`rejection.${entry.reason}`) });
       case 'check.account':
         return t('log.check.account', { id: entry.accountId.slice(0, 8) });
+      case 'check.name':
+        return t('log.check.name', { shown: entry.accountId.slice(0, 8), known: entry.knownId.slice(0, 8) });
       case 'check.damage':
         return t('log.check.damage', { task: titleOf(entry.taskId), seq: entry.seq, reason: t(`damage.${entry.reason}`) });
       case 'check.rejected':
@@ -80,11 +90,16 @@ export default withSession(function LogScreen({ session }) {
       {shown?.map((entry, index) => {
         // An entry about a task opens it, when the task is on the device.
         const task = 'taskId' in entry ? tasks.find((candidate) => candidate.taskId === entry.taskId) : undefined;
+        // A check that failed more than once says how often and when it failed last, below its first-seen time.
+        const subtitle =
+          entry.times && entry.times > 1
+            ? `${formatDateTime(entry.at)}\n${t('log.again', { count: entry.times, time: formatDateTime(entry.lastAt ?? entry.at) })}`
+            : formatDateTime(entry.at);
         return (
           <ListRow
             key={shown.length - index}
             title={describe(entry)}
-            subtitle={formatDateTime(entry.at)}
+            subtitle={subtitle}
             onPress={task ? () => router.push(`/task/${task.taskId}`) : undefined}
           />
         );

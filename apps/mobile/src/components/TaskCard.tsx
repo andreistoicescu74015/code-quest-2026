@@ -1,7 +1,7 @@
 import type { Account, TaskView } from '@cq/protocol';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { chainWords } from '@/components/Chain';
+import { chainWords, holderNames } from '@/components/Chain';
 import { ChainStrip } from '@/components/ChainStrip';
 import { StatusLabel } from '@/components/StatusLabel';
 import { t } from '@/i18n/strings';
@@ -57,7 +57,7 @@ export function TaskCard({ task, accounts, myId, onPress }: Props) {
       {!unreadable && (
         <>
           <Text style={[Type.small, { color: theme.text }]}>
-            {t('task.heldBy', { names: task.holders.map((holder) => nameOf(holder, accounts, myId)).join(', ') })}
+            {t('task.heldBy', { names: holderNames(task, (holder) => nameOf(holder, accounts, myId)) })}
           </Text>
           {task.completion !== null && (
             <Text style={[Type.small, { color: theme.textSecondary }]}>

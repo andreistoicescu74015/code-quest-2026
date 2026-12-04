@@ -18,6 +18,19 @@ export class ApiFailure extends Error {
 
 type Schema<T> = { parse: (data: unknown) => T };
 
+// What to do when a call that carried a session token is refused with 401: the server no longer knows the session.
+let onSessionGone: (() => void) | null = null;
+
+/** Registers the handler for a session the server no longer accepts. Passing null removes it. */
+export function onSessionExpired(handler: (() => void) | null): void {
+  onSessionGone = handler;
+}
+
+/** Tells the application that the session is over. Does nothing when nobody is logged in. Also called for the channel close 4401. */
+export function noteSessionExpired(): void {
+  onSessionGone?.();
+}
+
 /**
  * How long a call waits for its answer. The phone sets no limit of its own, and the synchronizations
  * run one after another, so one call without an answer would hold back every later one.
@@ -60,6 +73,9 @@ export async function call<T>(
   if (limit.signal.aborted) throw new ApiFailure(0, 'network', 'The server cannot be reached.');
 
   if (!response.ok) {
+    // A call that carried a token and is refused with 401 means the session is over. A login or a challenge
+    // carries no token, so its own 401 (bad_credentials) does not end a session.
+    if (response.status === 401 && options.token !== undefined) noteSessionExpired();
     const refusal = ErrorResponse.safeParse(data);
     if (refusal.success) throw new ApiFailure(response.status, refusal.data.error.code, refusal.data.error.message);
     throw new ApiFailure(response.status, 'unknown', `HTTP ${response.status}`);

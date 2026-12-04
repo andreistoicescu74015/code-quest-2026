@@ -17,7 +17,7 @@ import { Spacing, Type, useTheme } from '@/theme';
 export default function LoginScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { login } = useSession();
+  const { login, ended } = useSession();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,6 +44,7 @@ export default function LoginScreen() {
 
   return (
     <Screen>
+      {ended === 'expired' && error === null && <Banner kind="info" text={t('login.ended')} />}
       {error !== null && <Banner kind="error" text={error} />}
       <TextField label={t('login.username')} value={username} onChangeText={setUsername} plain />
       <TextField label={t('login.password')} value={password} onChangeText={setPassword} secret onSubmit={submit} />

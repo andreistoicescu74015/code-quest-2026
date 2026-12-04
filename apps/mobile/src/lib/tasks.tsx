@@ -15,6 +15,7 @@ import {
   toB64u,
   unwrapKey,
   whyNotComplete,
+  recipientsInGroup,
   whyNotHandOver,
   wrapInfo,
   wrapKey,
@@ -28,6 +29,7 @@ import { ApiFailure, call } from '@/lib/api';
 import { addLogEntry } from '@/lib/log';
 import type { Logged } from '@/lib/log';
 import { openChannel } from '@/lib/realtime';
+import { readGroups } from '@/lib/groups';
 import type { OpenSession } from '@/lib/session';
 import { readStored, writeStored } from '@/lib/store';
 import { prepareNotices, showNotice } from '@/platform/notify';
@@ -71,6 +73,11 @@ type TasksValue = {
   createTask: (fields: { title: string; description: string; deadline: number }) => Promise<string>;
   /** Hands a task over to an account. Refuses with the code `rule.<rejection>` when a rule of the task forbids it. */
   handOver: (taskId: string, target: Account) => Promise<void>;
+  /**
+   * Hands a task over to a group, with the newest roster of it that this device can verify. `version` is the version
+   * whose recipients the user saw: when the roster is another one by now, it refuses with `roster_changed`.
+   */
+  handOverToGroup: (taskId: string, groupId: string, version: number) => Promise<void>;
   /** Completes a task, with a note for the other participants that may be empty. Refuses with `rule.<rejection>`, as handOver does. */
   complete: (taskId: string, note: string) => Promise<void>;
   /** The notices of the account, the newest first. */
@@ -357,7 +364,8 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       try {
         await call('POST', `/v1/tasks/${taskId}/events`, AppendResponse, { token: session.token, body: { event, grants } });
         // Recorded as soon as the server has the event: the synchronization that follows can fail without undoing it.
-        record(body.type === 'handover' ? { kind: 'task.handover', taskId, accountId: body.target.id } : { kind: 'task.complete', taskId });
+        if (body.type === 'handover' && body.target.kind === 'group') record({ kind: 'task.handover.group', taskId, groupId: body.target.id });
+        else record(body.type === 'handover' ? { kind: 'task.handover', taskId, accountId: body.target.id } : { kind: 'task.complete', taskId });
         await refresh();
         return;
       } catch (error) {
@@ -383,6 +391,27 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       return { body: { type: 'handover', target: { kind: 'account', id: target.id } }, recipients: [target] };
     });
 
+  const handOverToGroup: TasksValue['handOverToGroup'] = (taskId, groupId, version) =>
+    append(taskId, async (task) => {
+      // The groups are read from the server right before the hand-over is made, so that it carries the newest roster
+      // this device can verify, and never one that the device itself knows to be replaced.
+      const { groups, accounts: named } = await readGroups(session);
+      const group = groups.find((candidate) => candidate.signed.roster.groupId === groupId);
+      if (!group || group.fault) throw new ApiFailure(0, 'group_unusable', 'The roster of the group is refused on this device.');
+      const { roster } = group.signed;
+      // The user confirmed the recipients of one version. Another version can name other accounts.
+      if (roster.version !== version) throw new ApiFailure(0, 'roster_changed', 'The roster of the group changed.');
+      const members = recipientsInGroup(task, roster);
+      const rejection = whyNotHandOver(task, me.id, members);
+      if (rejection) throw refusal(taskId, rejection, 'A rule of the task forbids this hand-over.');
+      // The key is wrapped only for accounts whose key bundles came with the groups and verify against their ids.
+      const recipients = members.map((member) => named[member]);
+      if (recipients.some((recipient) => recipient === undefined)) throw new ApiFailure(0, 'bad_answer', 'The keys of a member fail verification.');
+      // The server refuses a wrapped key for a closed account, so nothing is sent.
+      if (recipients.some((recipient) => recipient.closed)) throw new ApiFailure(0, 'recipient_closed', 'A member who would receive the task is a closed account.');
+      return { body: { type: 'handover', target: { kind: 'group', id: groupId, roster: group.signed } }, recipients };
+    });
+
   const complete: TasksValue['complete'] = (taskId, note) =>
     append(taskId, async (task) => {
       const rejection = whyNotComplete(task, me.id);
@@ -404,6 +433,7 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     reload,
     createTask,
     handOver,
+    handOverToGroup,
     complete,
     inbox,
     unread: inbox.filter((notice) => !notice.read).length,

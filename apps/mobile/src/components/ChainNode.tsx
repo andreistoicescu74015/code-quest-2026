@@ -2,7 +2,7 @@ import type { Account } from '@cq/protocol';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { t } from '@/i18n/strings';
-import { NODE } from '@/lib/chain';
+import { GROUP_NODE, NODE } from '@/lib/chain';
 import type { NodeMode } from '@/lib/chain';
 import { Radius, Spacing, Type, useTheme } from '@/theme';
 
@@ -56,6 +56,32 @@ export function ChainNode({ accountId, accounts, mode }: NodeProps) {
   );
 }
 
+/**
+ * A group as a node: two circles, the one behind moved to the right, with the initials of its name.
+ * The ring of the front circle has the colour of what is behind the node, so that the two circles read apart.
+ */
+export function GroupNode({ name, mode, behind }: { name: string; mode: NodeMode; behind: string }) {
+  const theme = useTheme();
+  const colors = {
+    plain: { fill: theme.neutralContainer, text: theme.text },
+    current: { fill: theme.primary, text: theme.onPrimary },
+    done: { fill: theme.success, text: theme.surface },
+    rejected: { fill: 'transparent', text: theme.error },
+  }[mode];
+  const ring = mode === 'rejected' ? theme.error : behind;
+  return (
+    <View style={styles.group}>
+      <View style={[styles.node, styles.back, { backgroundColor: colors.fill }, mode === 'rejected' && { borderWidth: RING, borderColor: theme.error }]} />
+      <View style={[styles.node, styles.front, { backgroundColor: mode === 'rejected' ? behind : colors.fill }]}>
+        <View style={[StyleSheet.absoluteFill, styles.round, { borderWidth: RING, borderColor: ring }]} />
+        <Text aria-hidden maxFontSizeMultiplier={1} style={[Type.caption, styles.initials, { color: colors.text }]}>
+          {initialsOf(name)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 type Marked = Exclude<NodeMode, 'plain'>;
 
 /** The words of the label that a marked row of the tree carries. */
@@ -92,6 +118,10 @@ export function ChainLabel({ mode }: { mode: Marked }) {
 
 const styles = StyleSheet.create({
   node: { width: NODE, height: NODE, justifyContent: 'center' },
+  group: { width: GROUP_NODE, height: NODE },
+  round: { borderRadius: NODE / 2 },
+  back: { position: 'absolute', left: GROUP_NODE - NODE, borderRadius: NODE / 2 },
+  front: { position: 'absolute', left: 0, borderRadius: NODE / 2 },
   // As wide as the node, so that two wide capitals stay on one line.
   initials: { width: NODE, textAlign: 'center' },
   label: {

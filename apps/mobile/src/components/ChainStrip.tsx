@@ -2,7 +2,7 @@ import { MOST_DELEGATIONS } from '@cq/protocol';
 import type { Account, TaskView } from '@cq/protocol';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ChainNode } from '@/components/ChainNode';
+import { ChainNode, GroupNode } from '@/components/ChainNode';
 import { t } from '@/i18n/strings';
 import { chainStrip } from '@/lib/chain';
 import { Radius, Spacing, Type, useTheme } from '@/theme';
@@ -28,6 +28,8 @@ export function ChainStrip({ task, accounts }: Props) {
     <View testID="chain-strip" style={styles.strip}>
       {chainStrip(task).map((item, index) => {
         if (item.type === 'node') return <ChainNode key={index} accountId={item.account} accounts={accounts} mode={item.mode} />;
+        // The strip stands on a card, whose colour is the one behind the node.
+        if (item.type === 'group') return <GroupNode key={index} name={item.name} mode={item.mode} behind={theme.surface} />;
         if (item.type === 'link') return <View key={index} style={[styles.link, { backgroundColor: theme.outline }]} />;
         return (
           <View key={index} style={[styles.chip, { borderColor: theme.outline }]}>

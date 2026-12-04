@@ -35,6 +35,10 @@ const strings = {
   'error.no_keys_on_device': 'This device does not hold the keys of this account. An account can be used only on the device where it was created.',
   'error.bad_answer': 'The server sent data that fails verification. The data was not used.',
   'error.unauthorized': 'The session has ended. Log in again.',
+  'error.rate_limited': 'Too many requests were sent to the server. Wait a minute and try again.',
+  'error.account_closed': 'This account is closed. Nobody can log in to it again.',
+  'error.recipient_closed': 'The account that would receive the task is closed. Choose another one.',
+  'error.closed_member': 'A member of the group is a closed account. Remove it from the group first.',
   'error.unknown': 'The request failed. Try again.',
 
   'home.people': 'People',
@@ -106,6 +110,70 @@ const strings = {
   'handover.confirm': '{name} will receive the task and will be able to read its whole history.',
   'handover.submit.assign': 'Assign to {name}',
   'handover.submit.delegate': 'Delegate to {name}',
+
+  'handover.target.account': 'To an account',
+  'handover.target.group': 'To a group',
+  'handover.group.refused': 'roster refused',
+  'handover.group.receive': 'Will receive the task: {names}.',
+  'handover.group.leftOut': 'Left out, because they already take part: {names}.',
+  'handover.group.confirm': 'The hand-over carries version {version} of the roster, signed by the leader of the group. Every account that receives the task will be able to read its whole history.',
+  'handover.group.nobody': 'Every member of this group already takes part in the task, so the group cannot receive it.',
+  'handover.group.closed': 'This group cannot receive the task: {names} would receive it, and that account is closed. The leader of the group has to remove it from the roster first.',
+  'handover.group.submit.assign': 'Assign to the group {name}',
+  'handover.group.submit.delegate': 'Delegate to the group {name}',
+  'error.roster_changed': 'The roster of the group changed while this screen was open. Check who receives the task and confirm again.',
+  'error.group_unusable': 'The roster of this group is refused on this device, so the group cannot be given a task.',
+  'error.stale_version': 'The roster had changed on the server before this change arrived. It was read again: check the members and repeat the change.',
+  'error.groupName.empty': 'Enter a name for the group.',
+
+  'home.groups': 'Groups',
+  'groups.title': 'Groups',
+  'groups.new': 'New group',
+  'groups.empty': 'There are no groups yet.',
+  'groups.reload': 'Read the groups again',
+  'groups.row': 'Led by {leader}. Members: {count}',
+  'groups.leading': 'you lead it',
+  'groups.member': 'you are a member',
+  'groups.refused': 'The server sent a roster for the group "{name}" that this device refuses: {reason}. The group is not used on this device until a roster that verifies arrives.',
+  'groups.refused.versions': 'The server sent version {version}. This device has already seen version {known}.',
+
+  'newGroup.title': 'New group',
+  'newGroup.name': 'Name of the group',
+  'newGroup.info': 'You become the leader of the group. Only the leader adds and removes members, and signs each version of the roster.',
+  'newGroup.search': 'Find accounts to add as members',
+  'newGroup.remove': 'press to remove',
+  'newGroup.added': 'added',
+  'newGroup.submit': 'Create group',
+
+  'group.title': 'Group',
+  'group.notFound': 'The group was not found.',
+  'group.leader': 'Led by {name}',
+  'group.version': 'Roster version {version}. The signature of the leader was verified on this device.',
+  'group.members': 'Members',
+  'group.role.leader': 'leader',
+  'group.role.member': 'member',
+  'group.member.closed': 'closed account',
+  'group.closedMember': 'A member of this group is a closed account. A task cannot be handed over to the group while the roster names that account as a recipient.',
+  'group.remove.info': '{name} keeps the tasks already received through the group. A later hand-over to the group will not reach this account.',
+  'group.remove.submit': 'Remove {name} from the group',
+  'group.add.search': 'Find an account to add as a member',
+  'group.add.already': 'already a member',
+  'group.add.submit': 'Add {name} to the group',
+  'group.fault.wrong_group_id': 'the id of the group does not belong to the leader it names',
+  'group.fault.members_not_in_order': 'its members are not in the one accepted order',
+  'group.fault.wrong_leader': 'its leader is not its only member with that role',
+  'group.fault.bad_signature': 'it is not signed by the leader of the group',
+  'group.fault.unknown_leader': 'the keys of its leader cannot be verified',
+  'group.fault.older_version': 'it is older than the version this device has already seen',
+
+  'chain.group': 'the group {name}',
+  'chain.group.tag': 'group',
+  'chain.member': 'Member, through {group}',
+  'chain.member.completed': 'Completed at {time}, through {group}',
+  'chain.roster': 'Roster version {version}',
+
+  'log.task.handover.group': 'You handed the task {task} over to the group {name}',
+  'log.check.roster': 'Failed check: the server sent a roster of the group {id} that this device refuses ({reason})',
 
   'damage.wrong_task': 'the event belongs to another task',
   'damage.wrong_position': 'the event is at the wrong position',
@@ -183,10 +251,33 @@ const strings = {
   'person.fingerprint.help': 'Compare these eight groups with the ones shown on the other person\'s device. If they match, nobody has replaced the keys on the way between you.',
   'person.invalid': 'The keys of this account fail verification. The account cannot receive tasks from this device.',
 
+  'directory.closed': 'closed',
+  'directory.closedSince': 'This account was closed on {time}. It cannot be given tasks.',
+  'directory.nameChanged': 'not the account this device knows',
+  'directory.nameWarning':
+    'The server now shows another account under the user name @{username} than the one this device knows. Fingerprint of the account this device knows: {known}. Fingerprint of the account shown now: {shown}. Compare fingerprints with the person before you trust this account. Until then it cannot be given a task from this device.',
+  'login.ended': 'Your session has ended. Log in again.',
+  'log.check.name': 'Failed check: the server showed the account {shown} under a user name that this device first saw with the account {known}',
+  'log.again': 'Failed {count} times, the last time on {time}',
+
   'profile.title': 'Profile',
   'profile.keysNote': 'The private keys of this account exist only on this device.',
   'profile.log': 'Log of this device',
   'profile.logout': 'Log out',
+
+  'profile.close': 'Close this account',
+  'profile.close.note': 'Closing an account cannot be undone.',
+  'profile.close.what': 'Closing this account cannot be undone. This is what it does:',
+  'profile.close.what.keys': 'The private keys of the account are deleted from this device.',
+  'profile.close.what.login': 'Nobody can log in to the account again.',
+  'profile.close.what.name': 'Its user name stays reserved: nobody can register it again.',
+  'profile.close.what.signed': 'What the account signed still verifies for the others.',
+  'profile.close.what.tasks': 'The account can no longer be given tasks.',
+  'profile.close.confirm': 'Close the account for good',
+  'profile.close.cancel': 'Keep the account',
+  'profile.close.holds': 'This account still holds tasks. Hand them over or complete them first, then close the account.',
+  'profile.close.unreachable': 'The account cannot be closed now, because the server does not answer. Its keys stay on this device.',
+  'profile.close.failed': 'The account was not closed, and its keys stay on this device. {reason}',
 
   'log.title': 'Log',
   'log.note': 'The log records what you did and every check that failed on this device. It stays on this device and is sent nowhere.',
@@ -213,12 +304,30 @@ const strings = {
   'selftest.summary.fail': 'At least one check failed. Do not create an account on this device until every check passes.',
   'selftest.forget': 'Delete the accounts from this device',
   'selftest.forget.confirm': 'Press again to confirm: the keys are lost for good',
-  'selftest.forget.done': 'The accounts and their keys were deleted from this device.',
+  'selftest.forget.what':
+    'An account that the server does not know, or that is closed, is deleted from this device with its keys. The account that is logged in is closed first, which cannot be undone, unless it still holds tasks. An account that is open and not logged in is kept.',
+  'selftest.forget.report': 'What happened to each account',
+  'selftest.forget.none': 'This device holds no account.',
+  'selftest.forget.unknown': 'Deleted from this device. The server does not know this account.',
+  'selftest.forget.closed': 'Deleted from this device. The account was already closed.',
+  'selftest.forget.unproven': 'Kept. The server reports this account as closed, without a statement that the account signed.',
+  'selftest.forget.closedNow': 'Closed on the server, then deleted from this device.',
+  'selftest.forget.open':
+    'Kept. The account is open on the server. Log in to it and close it from its profile: only then can the application check that it holds no task.',
+  'selftest.forget.holds': 'Kept. The account still holds tasks. Hand them over or complete them, then close it from its profile.',
+  'selftest.forget.failed': 'Kept, and nothing of it was deleted. {reason}',
 
   'selftest.section.device': 'Device',
+  'selftest.section.device.note': 'The system and the JavaScript engine that compute the cryptography below, and the server this device calls: the results hold for this combination only.',
   'selftest.section.crypto': 'Cryptography',
+  'selftest.section.crypto.how':
+    'The body of every event of a task is encrypted on the device under a key made for that task. That key is wrapped, which means encrypted in its turn, for each account that receives the task, so that only that account can open it. Every event is signed by its author. The server stores all of it and can neither read it nor change it unnoticed.',
+  'selftest.section.crypto.why':
+    'All of this is computed on this device. A device that computed something different would make keys and signatures that nobody else accepts, so each building block is run here against an answer published with its standard.',
   'selftest.section.storage': 'Keeping keys',
+  'selftest.section.storage.note': 'The private keys of an account exist only in the storage of this device, so a value is written there, read back, and looked for again after a restart.',
   'selftest.section.network': 'Network',
+  'selftest.section.network.note': 'Every task goes through the server, and a channel that stays open tells this device about a change at once, so both are tried from here.',
 
   'selftest.device.platform': 'Platform',
   'selftest.device.engine': 'JavaScript engine',
@@ -237,6 +346,45 @@ const strings = {
   'selftest.check.hybrid': 'ML-KEM-768 with X25519, the post-quantum hybrid',
   'selftest.check.random': 'Random generator',
   'selftest.check.keys': 'New keys, a signature and a wrapped key',
+  'selftest.check.test': 'The check',
+  'selftest.check.encoding.purpose':
+    'The exact bytes that get signed and stored: text as UTF-8, bytes as base64url, and the list that a signature covers. Two devices must write the same bytes, or a signature made on one fails on the other.',
+  'selftest.check.encoding.test':
+    'Converts a text with Romanian letters and all 256 byte values there and back, and builds one list for signing. The expected results are fixed in the code: this check has no published answer.',
+  'selftest.check.sha256.purpose':
+    'SHA-256 is a hash: it turns any data into a 32-byte fingerprint. The application uses it to link each event of a task to the one before it and to compute the id of an account or of a group.',
+  'selftest.check.sha256.test': 'Hashes the message "abc" and compares the result with the answer given for it in the standard of SHA-256, FIPS 180-4.',
+  'selftest.check.x25519.purpose':
+    'X25519 lets two parties compute the same secret from their key pairs without sending it. It is one of the two halves of the hybrid that wraps the key of a task for a participant.',
+  'selftest.check.x25519.test':
+    'Computes both public keys and the shared secret of the example in RFC 7748, section 6.1, from both sides, and compares them with the values printed there.',
+  'selftest.check.ed25519.purpose':
+    'Ed25519 is the signature algorithm. The application signs every event, key bundle, group roster and login challenge with it, so nobody, the server included, can write in the name of an account.',
+  'selftest.check.ed25519.test':
+    'Derives the public key and signs the empty message of RFC 8032, section 7.1, test 1, and compares both with the values printed there. Then it checks that the signature is refused for another message.',
+  'selftest.check.hkdf.purpose':
+    'HKDF derives keys from a secret. The application uses it to derive the authentication key of a login from the password, and HPKE uses it to derive the key that seals a task key.',
+  'selftest.check.hkdf.test': 'Derives 42 bytes from the inputs of RFC 5869, appendix A.1, and compares them with the output printed there.',
+  'selftest.check.aes-gcm.purpose':
+    'AES-256-GCM is the cipher that encrypts the body of every event under the key of its task. It also detects changes: a ciphertext with one bit altered does not decrypt.',
+  'selftest.check.aes-gcm.test':
+    'Encrypts a fixed text and compares the result with bytes computed beforehand with OpenSSL, a second implementation. Then it changes one bit of the result, and then the data bound to it, and expects a refusal each time.',
+  'selftest.check.hpke.purpose':
+    'HPKE (RFC 9180) encrypts a short message for the holder of a public key. The application uses it to wrap the key of a task for each participant.',
+  'selftest.check.hpke.test':
+    'Opens the ciphertext of an example published in RFC 9180 with the key given there and compares the text with the published one. That example uses X25519 alone, and the next check covers the suite of the application.',
+  'selftest.check.hybrid.purpose':
+    'The hybrid joins X25519 with ML-KEM-768, a mechanism expected to hold against a quantum computer. A wrapped task key stays secret as long as one of the two holds.',
+  'selftest.check.hybrid.test':
+    'Derives the key pair and opens the ciphertext of the example published for this suite in draft-ietf-hpke-pq-05, Appendix A.5, and compares both with it. Then it changes one byte in each half and expects a refusal.',
+  'selftest.check.random.purpose':
+    'Every key, and every nonce (a value used only once with a key), comes from the secure random generator of the device. A weak generator would make keys that can be guessed.',
+  'selftest.check.random.test':
+    'Draws 32 bytes twice and expects two different values: random output has no published answer. Meanwhile Math.random, the weak generator of JavaScript, is replaced by a function that fails, so a fallback to it is caught.',
+  'selftest.check.keys.purpose':
+    'The path the application walks for a real task: new keys for an account, a signature, a task key wrapped and unwrapped. It also shows how long each step takes on this device.',
+  'selftest.check.keys.test':
+    'Makes fresh keys, signs and verifies a message, wraps a random key and unwraps it, and expects a refusal for another message, another task and another key. Nothing is published here: it is a round trip.',
 
   'selftest.storage.roundTrip': 'Write and read back',
   'selftest.storage.roundTrip.detail': 'The value read back is the value written.',

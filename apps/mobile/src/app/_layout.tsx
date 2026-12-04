@@ -36,6 +36,9 @@ function Screens() {
         <Stack.Screen name="task/handover/[id]" options={{ title: t('handover.title') }} />
         <Stack.Screen name="inbox" options={{ title: t('inbox.title') }} />
         <Stack.Screen name="people" options={{ title: t('people.title') }} />
+        <Stack.Screen name="groups/index" options={{ title: t('groups.title') }} />
+        <Stack.Screen name="groups/new" options={{ title: t('newGroup.title') }} />
+        <Stack.Screen name="groups/[id]" options={{ title: t('group.title') }} />
         <Stack.Screen name="person/[id]" options={{ title: t('person.title') }} />
         <Stack.Screen name="profile" options={{ title: t('profile.title') }} />
         <Stack.Screen name="log" options={{ title: t('log.title') }} />
