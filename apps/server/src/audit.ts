@@ -1,6 +1,7 @@
 // The audit log: one entry for every authentication attempt and every request that changes data, with its outcome.
 // The entries form a chain. Each one carries a keyed hash of its own fields and of the hash of the entry before it,
-// so an entry that is edited or removed by someone without the key shows when the chain is verified.
+// so an entry that is edited, or removed from anywhere but the end, by someone without the key shows when the chain is verified.
+// Entries removed from the end show against the count and the last hash that an earlier verification returned.
 
 import { createHmac } from 'node:crypto';
 
@@ -33,25 +34,39 @@ function record(db: Db, key: Buffer, entry: Pick<AuditRow, 'account_id' | 'actio
   });
 }
 
+export type BrokenEntry = { id: number; reason: 'changed' | 'missing' | 'cut' };
+
 export type ChainCheck =
   | { intact: true; entries: number; lastMac: Buffer }
-  | { intact: false; id: number; reason: 'changed' | 'missing' };
+  | { intact: false; entries: number; lastMac: Buffer; broken: BrokenEntry[] };
 
 /**
- * Walks the chain from the first entry and stops at the first one that does not verify.
+ * Walks the whole chain from the first entry and names every entry that does not verify. An edited entry cannot be put
+ * right without the key, so the walk goes on past it, and what is done to the log later shows next to it.
  * `changed`: the fields of the entry do not give its mac, so the entry was edited or moved.
- * `missing`: the entry is as it was written, but it does not continue the entry in front of it, so one before it was removed.
- * Entries removed from the end leave a chain that verifies. The number of entries and the last mac, noted outside
- * the server, are what shows that.
+ * `missing`: the entry is as it was written, but its prev_mac is not the mac stored in the row in front of it,
+ * so an entry before it was removed, or the mac of the row in front of it was replaced.
+ * `cut`: the entry at the position that `noted` counts does not carry the noted mac, or the log is shorter than that.
+ *
+ * Entries removed from the end leave no entry that fails, and the server continues the chain with its next entry.
+ * `noted` is what an earlier verification returned, kept outside the server: the number of entries and the last mac.
+ * It shows a cut that reaches the entries counted then, and says nothing about entries written after it was taken.
+ * Both values are returned for a log that does not verify too: an edited entry stays in the log, and the next
+ * verification needs a pair to compare with all the same.
  */
-export function verifyChain(key: Buffer, entries: AuditRow[]): ChainCheck {
+export function verifyChain(key: Buffer, entries: AuditRow[], noted?: { entries: number; lastMac: Buffer }): ChainCheck {
+  const broken: BrokenEntry[] = [];
   let previous: Buffer = NO_PREVIOUS_ENTRY;
   for (const entry of entries) {
-    if (!macOf(key, entry).equals(entry.mac)) return { intact: false, id: entry.id, reason: 'changed' };
-    if (!entry.prev_mac.equals(previous)) return { intact: false, id: entry.id, reason: 'missing' };
+    if (!macOf(key, entry).equals(entry.mac)) broken.push({ id: entry.id, reason: 'changed' });
+    else if (!entry.prev_mac.equals(previous)) broken.push({ id: entry.id, reason: 'missing' });
+    // The next link is compared with the mac stored in this row, also when the row failed, so one edit is reported once.
     previous = entry.mac;
   }
-  return { intact: true, entries: entries.length, lastMac: previous };
+  // In a chain that verifies, a row that carries the noted mac is the entry that was noted, and its links hold the entries before it in place.
+  if (noted && noted.entries > 0 && !entries[noted.entries - 1]?.mac.equals(noted.lastMac)) broken.push({ id: noted.entries, reason: 'cut' });
+  if (broken.length === 0) return { intact: true, entries: entries.length, lastMac: previous };
+  return { intact: false, entries: entries.length, lastMac: previous, broken };
 }
 
 /** The requests that are recorded, by method and route, with the name of each in the log. A request that only reads is not among them. */

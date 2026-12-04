@@ -9,6 +9,7 @@ import { accountIdOf, authKeyOf, eventHash, makeBundle, newBoxKeyPair, newSignin
 
 import { verifyChain } from '../src/audit.ts';
 import { auditEntries } from '../src/db.ts';
+import type { AuditRow } from '../src/db.ts';
 import { bearer, handOverRequest, login, newTaskRequest, register, startTestServer } from './helpers.ts';
 import type { Device, TestServer } from './helpers.ts';
 
@@ -164,7 +165,7 @@ test('requests that only read, and sockets, leave no entry', async () => {
   }
 });
 
-test('the chain verifies, and names the first entry that was edited, removed or moved', async () => {
+test('the chain verifies, and names every entry that was edited, removed or moved', async () => {
   const server = await startTestServer();
   try {
     const ana = await register(server.app, 'ana');
@@ -181,8 +182,10 @@ test('the chain verifies, and names the first entry that was edited, removed or 
     assert.deepEqual(entries[4].prev_mac, entries[3].mac);
     const noted = { intact: true, entries: 5, lastMac: entries[4].mac };
     assert.deepEqual(verifyChain(server.auditKey, entries), noted);
-    // The key is what makes the chain: with another one, not even the first entry verifies.
-    assert.deepEqual(verifyChain(Buffer.alloc(32, 1), entries), { intact: false, id: 1, reason: 'changed' });
+    /** What a chain of five entries gives when the entries in `broken` do not verify. */
+    const brokenAt = (...broken: [number, 'changed' | 'missing'][]) => ({ intact: false, entries: 5, lastMac: entries[4].mac, broken: broken.map(([id, reason]) => ({ id, reason })) });
+    // The key is what makes the chain: with another one, no entry verifies.
+    assert.deepEqual(verifyChain(Buffer.alloc(32, 1), entries), brokenAt([1, 'changed'], [2, 'changed'], [3, 'changed'], [4, 'changed'], [5, 'changed']));
 
     /** What the verification says after a change made straight in the database, as by someone who holds it without the audit key. The change is then undone. */
     const verdictAfter = (change: string) => {
@@ -195,24 +198,116 @@ test('the chain verifies, and names the first entry that was edited, removed or 
     };
 
     // Every field of an entry is under its mac. Entry 2 is the refused login, turned into a successful one.
-    assert.deepEqual(verdictAfter("UPDATE audit_entry SET outcome = 'ok' WHERE id = 2"), { intact: false, id: 2, reason: 'changed' });
-    for (const field of ['at = at - 60000', 'account_id = NULL', "action = 'task.append'", 'target = NULL', "ip = '10.0.0.9'", 'prev_mac = zeroblob(32)', 'mac = zeroblob(32)']) {
-      assert.deepEqual(verdictAfter(`UPDATE audit_entry SET ${field} WHERE id = 3`), { intact: false, id: 3, reason: 'changed' }, field);
+    assert.deepEqual(verdictAfter("UPDATE audit_entry SET outcome = 'ok' WHERE id = 2"), brokenAt([2, 'changed']));
+    for (const field of ['at = at - 60000', 'account_id = NULL', "action = 'task.append'", 'target = NULL', "ip = '10.0.0.9'", 'prev_mac = zeroblob(32)']) {
+      assert.deepEqual(verdictAfter(`UPDATE audit_entry SET ${field} WHERE id = 3`), brokenAt([3, 'changed']), field);
     }
+    // An entry whose mac was replaced does not verify, and the entry after it no longer continues it.
+    assert.deepEqual(verdictAfter('UPDATE audit_entry SET mac = zeroblob(32) WHERE id = 3'), brokenAt([3, 'changed'], [4, 'missing']));
 
     // An entry removed from the middle, or from the start, shows at the entry that came after it.
-    assert.deepEqual(verdictAfter('DELETE FROM audit_entry WHERE id = 3'), { intact: false, id: 4, reason: 'missing' });
-    assert.deepEqual(verdictAfter('DELETE FROM audit_entry WHERE id = 1'), { intact: false, id: 2, reason: 'missing' });
+    assert.deepEqual(verdictAfter('DELETE FROM audit_entry WHERE id = 3'), { ...brokenAt([4, 'missing']), entries: 4 });
+    assert.deepEqual(verdictAfter('DELETE FROM audit_entry WHERE id = 1'), { ...brokenAt([2, 'missing']), entries: 4 });
 
-    // Entries 2 and 3 trade places. The id of an entry is under its mac, so the first of the two no longer verifies.
+    // Entries 2 and 3 trade places. The id of an entry is under its mac, so neither verifies, and entry 4 no longer continues the row in front of it.
     const swapped = verdictAfter('UPDATE audit_entry SET id = 0 WHERE id = 2; UPDATE audit_entry SET id = 2 WHERE id = 3; UPDATE audit_entry SET id = 3 WHERE id = 0');
-    assert.deepEqual(swapped, { intact: false, id: 2, reason: 'changed' });
+    assert.deepEqual(swapped, brokenAt([2, 'changed'], [3, 'changed'], [4, 'missing']));
 
     // Entries removed from the end leave a chain that verifies. Only the count and the last mac differ from the ones noted before.
     assert.deepEqual(verdictAfter('DELETE FROM audit_entry WHERE id > 3'), { intact: true, entries: 3, lastMac: entries[2].mac });
     assert.notDeepEqual(entries[2].mac, noted.lastMac);
 
     assert.deepEqual(verifyChain(server.auditKey, auditEntries(server.db)), noted);
+  } finally {
+    await server.close();
+  }
+});
+
+test('an entry that stays broken hides nothing that is done to the log after it', async () => {
+  const server = await startTestServer();
+  try {
+    const ana = await register(server.app, 'ana');
+    await login(server.app, { ...ana, password: 'a wrong password' });
+    const task = await newTaskRequest(ana, 'A task');
+    await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
+    await server.app.inject({ method: 'POST', url: '/v1/tasks', payload: task.payload });
+    await login(server.app, { ...ana, password: 'another wrong password' });
+    await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
+    await server.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer(ana.token) });
+
+    const written = auditEntries(server.db);
+    assert.deepEqual(written.map((entry) => entry.outcome), ['ok', 'bad_credentials', 'ok', 'unauthorized', 'bad_credentials', 'repeated', 'ok']);
+    const check = () => verifyChain(server.auditKey, auditEntries(server.db));
+    const change = (sql: string) => void server.db.exec(sql);
+
+    // The decoy: an old entry is edited. Nobody without the key can put it right, so every later verification meets it first.
+    change("UPDATE audit_entry SET outcome = 'username_taken' WHERE id = 1");
+    assert.deepEqual(check(), { intact: false, entries: 7, lastMac: written[6].mac, broken: [{ id: 1, reason: 'changed' }] });
+
+    // What is done to the log afterwards has to show next to it: two refused requests are removed from the middle,
+    change('DELETE FROM audit_entry WHERE id IN (4, 5)');
+    const removed = [
+      { id: 1, reason: 'changed' },
+      { id: 6, reason: 'missing' },
+    ];
+    assert.deepEqual(check(), { intact: false, entries: 5, lastMac: written[6].mac, broken: removed });
+
+    // then a refused login is turned into a successful one,
+    change("UPDATE audit_entry SET outcome = 'ok' WHERE id = 2");
+    const edited = [removed[0], { id: 2, reason: 'changed' }, removed[1]];
+    const noted = check();
+    assert.deepEqual(noted, { intact: false, entries: 5, lastMac: written[6].mac, broken: edited });
+
+    // and the last entry is cut off. No entry fails for that: the count and the last mac noted from the broken log show it.
+    change('DELETE FROM audit_entry WHERE id = 7');
+    assert.deepEqual(check(), { intact: false, entries: 4, lastMac: written[5].mac, broken: edited });
+    assert.deepEqual(verifyChain(server.auditKey, auditEntries(server.db), noted), { intact: false, entries: 4, lastMac: written[5].mac, broken: [...edited, { id: 5, reason: 'cut' }] });
+  } finally {
+    await server.close();
+  }
+});
+
+test('a log cut at its end and written further fails the check against the pair noted before the cut', async () => {
+  const server = await startTestServer();
+  try {
+    const ana = await register(server.app, 'ana');
+    for (const password of ['a first guess', 'a second guess', 'a third guess']) await login(server.app, { ...ana, password });
+    const refusedRequest = () => server.app.inject({ method: 'POST', url: '/v1/auth/logout' });
+
+    const before = verifyChain(server.auditKey, auditEntries(server.db));
+    assert.ok(before.intact);
+    const noted = { entries: before.entries, lastMac: before.lastMac };
+    assert.equal(noted.entries, 4);
+    /** What the pair gives for a log whose chain verifies and whose fourth entry is not the one that was noted. */
+    const cut = (entries: AuditRow[]) => ({ intact: false, entries: entries.length, lastMac: entries[entries.length - 1].mac, broken: [{ id: 4, reason: 'cut' }] });
+
+    // A log that only grew still holds the noted entry at its position.
+    await refusedRequest();
+    assert.equal(verifyChain(server.auditKey, auditEntries(server.db), noted).intact, true);
+    // The pair covers the entries counted when it was taken: one written after it and removed again leaves no trace.
+    await refusedRequest();
+    server.db.exec('DELETE FROM audit_entry WHERE id = 6');
+    assert.equal(verifyChain(server.auditKey, auditEntries(server.db), noted).intact, true);
+
+    // The refused logins are removed by someone who holds the database without the audit key.
+    server.db.exec('DELETE FROM audit_entry WHERE id > 1');
+    const shortened = auditEntries(server.db);
+    assert.deepEqual(verifyChain(server.auditKey, shortened, noted), cut(shortened));
+
+    // The server writes on from the entry that is now the newest, until the log is longer than the one noted.
+    for (let sent = 0; sent < 5; sent++) await refusedRequest();
+    const continued = auditEntries(server.db);
+    assert.deepEqual(continued.map((entry) => entry.id), [1, 2, 3, 4, 5, 6]);
+    assert.equal(verifyChain(server.auditKey, continued).intact, true);
+    assert.deepEqual(verifyChain(server.auditKey, continued, noted), cut(continued));
+
+    // A log that was emptied starts again at entry 1 and verifies as well.
+    server.db.exec('DELETE FROM audit_entry');
+    for (let sent = 0; sent < 5; sent++) await refusedRequest();
+    const restarted = auditEntries(server.db);
+    assert.deepEqual(restarted[0].prev_mac, Buffer.alloc(32));
+    assert.equal(verifyChain(server.auditKey, restarted).intact, true);
+    assert.deepEqual(verifyChain(server.auditKey, restarted, noted), cut(restarted));
   } finally {
     await server.close();
   }
