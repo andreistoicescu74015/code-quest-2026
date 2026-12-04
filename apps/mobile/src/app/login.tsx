@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
@@ -24,9 +24,12 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [onThisDevice, setOnThisDevice] = useState<DeviceAccount[] | null>(null);
 
-  useEffect(() => {
-    deviceAccounts().then(setOnThisDevice, () => setOnThisDevice([]));
-  }, []);
+  // Read again each time the screen comes back in front: the self-test screen, opened from here, can remove the accounts of the device.
+  useFocusEffect(
+    useCallback(() => {
+      deviceAccounts().then(setOnThisDevice, () => setOnThisDevice([]));
+    }, []),
+  );
 
   const submit = async () => {
     setBusy(true);
