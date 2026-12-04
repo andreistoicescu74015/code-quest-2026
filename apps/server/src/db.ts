@@ -9,7 +9,11 @@ import Database from 'better-sqlite3-multiple-ciphers';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '4';
+/**
+ * Version 5 changed the format of the stored keys: the public encryption key of an account and a wrapped
+ * task key have other lengths than before. A database written by an older version cannot be read by this one.
+ */
+const SCHEMA_VERSION = '5';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (
@@ -126,6 +130,12 @@ export function openDatabase(dataDir: string, key: Buffer): Db {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  const written = (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined)?.value;
+  // Said at start, in one line, and not by a failed request later: the old rows no longer fit what the routes answer with.
+  if (written !== undefined && written !== SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`The database was written in format ${written} and this server reads format ${SCHEMA_VERSION}. Start with an empty data folder.`);
+  }
   db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('schema_version', SCHEMA_VERSION);
   return db;
 }

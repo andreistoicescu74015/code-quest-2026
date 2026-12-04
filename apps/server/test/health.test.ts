@@ -59,3 +59,20 @@ test('the database file is unreadable without the passphrase', () => {
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('a database written in an older format is refused at start, with the reason', () => {
+  const dataDir = temporaryDataDir();
+  try {
+    const key = databaseKey(masterKey(dataDir, 'a passphrase for the test'));
+    const db = openDatabase(dataDir, key);
+    // As a server from before the change of the key format left it.
+    db.prepare("UPDATE meta SET value = '4' WHERE key = 'schema_version'").run();
+    db.close();
+
+    assert.throws(() => openDatabase(dataDir, key), /written in format 4 .* empty data folder/);
+    // The refusal changed nothing: the file still says what wrote it.
+    assert.throws(() => openDatabase(dataDir, key), /written in format 4/);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
