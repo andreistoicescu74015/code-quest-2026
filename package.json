@@ -1,0 +1,23 @@
+{
+  "name": "code-quest-2026",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "server": "npm run dev -w @cq/server",
+    "mobile": "npm run start -w @cq/mobile",
+    "test": "npm run test -w @cq/protocol -w @cq/server",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24.11"
+  }
+}
