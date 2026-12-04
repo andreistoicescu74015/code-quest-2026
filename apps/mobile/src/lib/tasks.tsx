@@ -206,8 +206,9 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
         // readTask skips what this device has verified and never replaces it. A server that sends an older
         // history again, with or without a wrapped key, therefore cannot take a verified event back.
         const previous = nowStates.get(task.taskId);
-        // Without a key that opens it the task cannot be read, and readTask reports it as damaged.
-        const view = readTask(task.taskId, task.events, key ?? new Uint8Array(32), (id) => nowKnown[id]?.signPub, previous);
+        // Without a key that opens it the task cannot be read, and readTask reports it as damaged. The stand-in is drawn
+        // at random: under a fixed one, such as 32 zero bytes, anyone could encrypt a task that opens here with no key unwrapped.
+        const view = readTask(task.taskId, task.events, key ?? randomBytes(32), (id) => nowKnown[id]?.signPub, previous);
         nowStates.set(task.taskId, view);
         const added = view.history.slice(previous?.history.length ?? 0);
         // What this reading found wrong goes to the log: each event that broke a rule, and the position where the history stopped being trusted.
