@@ -1,0 +1,63 @@
+// What the server tests share: a server on a temporary database, and a client that
+// does what a real device does, with the protocol package.
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { accountIdOf, authKeyOf, makeBundle, newBoxKeyPair, newSigningKeyPair, signLogin } from '@cq/protocol';
+import type { KeyPair } from '@cq/protocol';
+import type { FastifyInstance } from 'fastify';
+
+import { buildApp } from '../src/app.ts';
+import { databaseKey, masterKey, openDatabase } from '../src/db.ts';
+import type { Db } from '../src/db.ts';
+
+export type TestServer = { app: FastifyInstance; db: Db; dataDir: string; close: () => Promise<void> };
+
+export async function startTestServer(): Promise<TestServer> {
+  const dataDir = mkdtempSync(join(tmpdir(), 'cq-server-'));
+  const db = openDatabase(dataDir, databaseKey(masterKey(dataDir, 'a passphrase for the tests')));
+  const app = await buildApp(db, { log: false });
+  const close = async (): Promise<void> => {
+    await app.close();
+    db.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  };
+  return { app, db, dataDir, close };
+}
+
+/** A device with the keys of one account. */
+export type Device = { username: string; password: string; id: string; signing: KeyPair; box: KeyPair; token: string };
+
+export function bearer(token: string): { authorization: string } {
+  return { authorization: `Bearer ${token}` };
+}
+
+export async function register(app: FastifyInstance, username: string, displayName = username, password = 'a good password'): Promise<Device> {
+  const signing = newSigningKeyPair();
+  const box = newBoxKeyPair();
+  const bundle = makeBundle({ username, displayName, kind: 'person' }, signing, box, Date.now());
+  const response = await app.inject({
+    method: 'POST',
+    url: '/v1/auth/register',
+    payload: { bundle, authKey: authKeyOf(username, password) },
+  });
+  if (response.statusCode !== 201) throw new Error(`register ${username}: ${response.statusCode} ${response.body}`);
+  return { username, password, id: accountIdOf(signing.publicKey), signing, box, token: response.json().token };
+}
+
+/** The two requests of a login. Returns the answer of the second. */
+export async function login(app: FastifyInstance, device: Pick<Device, 'username' | 'password' | 'signing'>) {
+  const challenge = (await app.inject({ method: 'POST', url: '/v1/auth/challenge', payload: { username: device.username } })).json().challenge as string;
+  return app.inject({
+    method: 'POST',
+    url: '/v1/auth/login',
+    payload: {
+      username: device.username,
+      authKey: authKeyOf(device.username, device.password),
+      challenge,
+      sig: signLogin(device.username, challenge, device.signing.secretKey),
+    },
+  });
+}
