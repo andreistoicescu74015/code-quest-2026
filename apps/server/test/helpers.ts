@@ -74,6 +74,23 @@ export async function newTaskRequest(device: Device, title: string, description 
   return { taskId, taskKey, payload: { event, grants: [{ account: device.id, wrap }] } };
 }
 
+/** A hand-over as the device of a participant makes it: the event, and the key of the task wrapped for the recipient. */
+export async function handOverRequest(
+  from: Device,
+  task: { taskId: string; taskKey: Uint8Array },
+  head: { seq: number; hash: string },
+  to: Pick<Device, 'id' | 'box'>,
+) {
+  const event = sealEvent(
+    { taskId: task.taskId, seq: head.seq + 1, prev: head.hash, author: from.id, createdAt: Date.now(), recipients: [to.id] },
+    { type: 'handover', target: { kind: 'account', id: to.id } },
+    task.taskKey,
+    from.signing.secretKey,
+  );
+  const wrap = toB64u(await wrapKey(to.box.publicKey, task.taskKey, wrapInfo(task.taskId, to.id)));
+  return { event, grants: [{ account: to.id, wrap }] };
+}
+
 /** The two requests of a login. Returns the answer of the second. */
 export async function login(app: FastifyInstance, device: Pick<Device, 'username' | 'password' | 'signing'>) {
   const challenge = (await app.inject({ method: 'POST', url: '/v1/auth/challenge', payload: { username: device.username } })).json().challenge as string;
