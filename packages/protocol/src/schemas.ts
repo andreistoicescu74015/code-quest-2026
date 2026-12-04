@@ -48,6 +48,65 @@ export const ErrorResponse = z.strictObject({
   error: z.strictObject({ code: z.string(), message: z.string() }),
 });
 
+// Tasks
+
+export const TaskId = bytes(16);
+export const Hash = bytes(32);
+
+/** The most events a task can hold. The server refuses more. */
+export const MOST_EVENTS = 64;
+const MOST_RECIPIENTS = 50;
+
+/**
+ * An event as it travels and as the server stores it: a header the server can read,
+ * a body it cannot, and the signature of the author over all of it.
+ */
+export const Envelope = z.strictObject({
+  taskId: TaskId,
+  seq: z.number().int().min(0).max(MOST_EVENTS - 1),
+  prev: Hash,
+  author: AccountId,
+  createdAt: Timestamp,
+  recipients: z.array(AccountId).max(MOST_RECIPIENTS),
+  nonce: bytes(12),
+  ciphertext: z.string().min(22).max(60_000).regex(/^[A-Za-z0-9_-]+$/),
+  sig: bytes(64),
+});
+
+/** The key of a task, wrapped for one account. */
+export const Grant = z.strictObject({ account: AccountId, wrap: bytes(80) });
+
+export const AppendRequest = z.strictObject({ event: Envelope, grants: z.array(Grant).max(MOST_RECIPIENTS) });
+export const AppendResponse = z.strictObject({ changeId: z.number().int().positive(), hash: Hash });
+
+export const StoredEvent = Envelope.extend({ changeId: z.number().int().positive() });
+export const SyncedTask = z.strictObject({
+  taskId: TaskId,
+  /** Present when the account received the task after the cursor it sent. */
+  wrap: bytes(80).optional(),
+  events: z.array(StoredEvent),
+});
+export const SyncResponse = z.strictObject({
+  cursor: z.number().int().min(0),
+  tasks: z.array(SyncedTask),
+  /** The accounts that the events above name, so that the client can verify signatures without asking again. */
+  accounts: z.array(Account),
+});
+
+// What is inside the encrypted body of an event. Only clients read these.
+
+export const TITLE_LENGTH = 200;
+export const DESCRIPTION_LENGTH = 10_000;
+
+export const CreateBody = z.strictObject({
+  type: z.literal('create'),
+  title: z.string().trim().min(1).max(TITLE_LENGTH),
+  description: z.string().max(DESCRIPTION_LENGTH),
+  deadline: Timestamp,
+});
+
+export const Body = z.discriminatedUnion('type', [CreateBody]);
+
 export type Kind = z.infer<typeof Kind>;
 export type KeyBundle = z.infer<typeof KeyBundle>;
 export type Account = z.infer<typeof Account>;
@@ -57,3 +116,12 @@ export type LoginRequest = z.infer<typeof LoginRequest>;
 export type SessionResponse = z.infer<typeof SessionResponse>;
 export type AccountList = z.infer<typeof AccountList>;
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
+export type Envelope = z.infer<typeof Envelope>;
+export type Grant = z.infer<typeof Grant>;
+export type AppendRequest = z.infer<typeof AppendRequest>;
+export type AppendResponse = z.infer<typeof AppendResponse>;
+export type StoredEvent = z.infer<typeof StoredEvent>;
+export type SyncedTask = z.infer<typeof SyncedTask>;
+export type SyncResponse = z.infer<typeof SyncResponse>;
+export type CreateBody = z.infer<typeof CreateBody>;
+export type Body = z.infer<typeof Body>;
