@@ -57,11 +57,16 @@ test('a roster with anything changed after it was signed is refused', () => {
   const changed = [
     { ...roster, name: 'QA team 2' },
     { ...roster, version: 2 },
-    // A member added, a member removed, a role changed.
+    // A member added, a member removed.
     { ...roster, members: [...roster.members, [outsider.id, 'member'] as [string, 'member']].sort(([a], [b]) => (a < b ? -1 : 1)) },
     { ...roster, members: roster.members.filter(([id]) => id !== g.one.id) },
   ];
   for (const one of changed) assert.equal(whyRosterInvalid({ roster: one, sig }, g.leader.signPub), 'bad_signature');
+
+  // A role changed. There are two roles, so the change leaves two leaders or none, and that is refused before the signature is looked at.
+  const promoted = roster.members.map(([id, role]): Roster['members'][number] => [id, id === g.one.id ? 'leader' : role]);
+  const demoted = roster.members.map(([id]): Roster['members'][number] => [id, 'member']);
+  for (const members of [promoted, demoted]) assert.equal(whyRosterInvalid({ roster: { ...roster, members }, sig }, g.leader.signPub), 'wrong_leader');
 });
 
 test('nobody but the leader can make a roster for the group', () => {
