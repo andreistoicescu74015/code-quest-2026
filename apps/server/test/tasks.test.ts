@@ -12,7 +12,7 @@ test('a task is created, and its creator alone gets it back and can read it', as
   try {
     const ana = await register(server.app, 'ana', 'Ana Pop');
     const bogdan = await register(server.app, 'bogdan', 'Bogdan Ionescu');
-    const task = await newTaskRequest(ana, 'Raportul trimestrial');
+    const task = await newTaskRequest(ana, 'The quarterly report');
 
     const created = await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
     assert.equal(created.statusCode, 201);
@@ -29,7 +29,7 @@ test('a task is created, and its creator alone gets it back and can read it', as
     const taskKey = await unwrapKey(ana.box.secretKey, fromB64u(synced.wrap ?? ''), wrapInfo(synced.taskId, ana.id));
     const view = readTask(synced.taskId, synced.events, taskKey, (id) => mine.accounts.find((account) => account.id === id)?.signPub);
     assert.equal(view.damage, null);
-    assert.equal(view.title, 'Raportul trimestrial');
+    assert.equal(view.title, 'The quarterly report');
     assert.equal(view.creator, ana.id);
 
     const theirs = SyncResponse.parse((await server.app.inject({ method: 'GET', url: '/v1/sync', headers: bearer(bogdan.token) })).json());

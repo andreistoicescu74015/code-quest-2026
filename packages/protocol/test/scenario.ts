@@ -31,6 +31,6 @@ export function scenario() {
   /** Reads whatever a server sends for the task, on top of the state a device holds. */
   const readWith = (previous: TaskView, sent: Envelope[]): TaskView => readTask(taskId, sent, taskKey, (id) => keys.get(id), previous);
 
-  append(people.x, [people.x.id], { type: 'create', title: 'Raportul trimestrial', description: '', deadline: 1_796_500_000_000 });
+  append(people.x, [people.x.id], { type: 'create', title: 'The quarterly report', description: '', deadline: 1_796_500_000_000 });
   return { ...people, events, append, handOver, complete, read, readOn, readWith };
 }

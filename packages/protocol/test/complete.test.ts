@@ -38,7 +38,7 @@ test('a completed task takes no hand-over and no second completion', () => {
   s.handOver(s.x, s.y);
   s.complete(s.y);
   s.handOver(s.y, s.z);
-  s.complete(s.x, 'Încă o dată.');
+  s.complete(s.x, 'Once more.');
   const view = s.read();
 
   assert.deepEqual(view.history.slice(3).map((item) => item.rejected), ['already_completed', 'already_completed']);

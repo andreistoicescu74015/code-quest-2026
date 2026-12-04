@@ -28,7 +28,7 @@ test('a hand-over gives the task, with its whole history, to the account it name
     const ana = await register(server.app, 'ana', 'Ana Pop');
     const bogdan = await register(server.app, 'bogdan', 'Bogdan Ionescu');
     const carla = await register(server.app, 'carla', 'Carla Stan');
-    const task = await newTaskRequest(ana, 'Raportul trimestrial');
+    const task = await newTaskRequest(ana, 'The quarterly report');
     const created = await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
     const first = { seq: 0, hash: eventHash(task.payload.event) };
 
@@ -39,7 +39,7 @@ test('a hand-over gives the task, with its whole history, to the account it name
 
     // Bogdan now receives the wrapped key and both events, and reads the same state as Ana.
     const bogdans = await readAs(server.app, bogdan);
-    assert.equal(bogdans.view?.title, 'Raportul trimestrial');
+    assert.equal(bogdans.view?.title, 'The quarterly report');
     assert.equal(bogdans.view?.status, 'assigned');
     assert.deepEqual(bogdans.view?.participants, [ana.id, bogdan.id]);
     assert.deepEqual(bogdans.view?.holders, [bogdan.id]);

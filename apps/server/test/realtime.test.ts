@@ -79,7 +79,7 @@ test('a stored event raises a signal for every account that was given the task, 
     bogdans.socket.send(auth(ana.token));
     bogdans.socket.send('not a message of the channel');
 
-    const task = await newTaskRequest(ana, 'Raportul trimestrial');
+    const task = await newTaskRequest(ana, 'The quarterly report');
     const created = await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
     assert.equal(created.statusCode, 201);
     // The author is told too, on every socket of the account.

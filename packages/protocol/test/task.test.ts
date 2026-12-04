@@ -22,7 +22,7 @@ function person() {
   return { id: accountIdOf(signing.publicKey), signing, signPub: toB64u(signing.publicKey) };
 }
 
-const creation: Body = { type: 'create', title: 'Raportul trimestrial', description: 'Cifrele pe trimestrul al treilea, pentru client.', deadline: 1_796_500_000_000 };
+const creation: Body = { type: 'create', title: 'The quarterly report', description: 'The figures of the third quarter, for the client.', deadline: 1_796_500_000_000 };
 
 function newTask() {
   const ana = person();

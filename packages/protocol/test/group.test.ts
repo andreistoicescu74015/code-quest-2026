@@ -9,7 +9,7 @@ import type { Person } from './scenario.ts';
 /** A group led by its first member. */
 function groupOf(leader: Person, ...others: Person[]): SignedRoster {
   return signRoster(
-    { salt: toB64u(randomBytes(16)), version: 1, leader: leader.id, name: 'Echipa QA', members: [[leader.id, 'leader'], ...others.map((one): [string, 'member'] => [one.id, 'member'])] },
+    { salt: toB64u(randomBytes(16)), version: 1, leader: leader.id, name: 'QA team', members: [[leader.id, 'leader'], ...others.map((one): [string, 'member'] => [one.id, 'member'])] },
     leader.signing.secretKey,
   );
 }

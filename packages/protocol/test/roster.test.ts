@@ -20,7 +20,7 @@ function group() {
     salt: toB64u(randomBytes(16)),
     version: 1,
     leader: leader.id,
-    name: 'Echipa QA',
+    name: 'QA team',
     members: [
       [two.id, 'member'],
       [leader.id, 'leader'],
@@ -55,7 +55,7 @@ test('a roster with anything changed after it was signed is refused', () => {
   const { roster, sig } = g.signed;
   const outsider = person();
   const changed = [
-    { ...roster, name: 'Echipa QA 2' },
+    { ...roster, name: 'QA team 2' },
     { ...roster, version: 2 },
     // A member added, a member removed, a role changed.
     { ...roster, members: [...roster.members, [outsider.id, 'member'] as [string, 'member']].sort(([a], [b]) => (a < b ? -1 : 1)) },

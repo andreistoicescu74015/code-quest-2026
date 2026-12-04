@@ -54,8 +54,8 @@ async function register(username: string, displayName: string): Promise<Me> {
 }
 
 const run = String(Date.now() % 1_000_000);
-const mallory = await register(`mallory${run}`, 'Mallory (client modificat)');
-const helpers = await Promise.all([1, 2, 3, 4, 5].map((n) => register(`cont${n}-${run}`, `Cont ${n}`)));
+const mallory = await register(`mallory${run}`, 'Mallory (modified client)');
+const helpers = await Promise.all([1, 2, 3, 4, 5].map((n) => register(`account${n}-${run}`, `Account ${n}`)));
 
 const found = await fetch(`${server}/v1/accounts?search=${encodeURIComponent(observerName)}`, { headers: { authorization: `Bearer ${mallory.token}` } });
 const observer = AccountList.parse(await found.json()).accounts.find((account) => account.username === observerName);
@@ -87,7 +87,7 @@ function handOverTo(target: { id: string }, recipients: string[] = [target.id]):
 
 const first = sealEvent(
   { taskId, seq: 0, prev: NO_PREVIOUS_EVENT, author: mallory.id, createdAt: Date.now(), recipients: [mallory.id] },
-  { type: 'create', title: 'Task cu reguli încălcate', description: 'Creat de un client modificat, ca să se vadă ce resping clienții cinstiți.', deadline: Date.now() + 86_400_000 },
+  { type: 'create', title: 'Task with broken rules', description: 'Created by a modified client, to show what honest clients reject.', deadline: Date.now() + 86_400_000 },
   taskKey,
   mallory.signing.secretKey,
 );
