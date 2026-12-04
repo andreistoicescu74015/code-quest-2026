@@ -1,29 +1,45 @@
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ListRow } from '@/components/ListRow';
+import { Banner } from '@/components/Banner';
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { TaskCard } from '@/components/TaskCard';
 import { t } from '@/i18n/strings';
 import { withSession } from '@/lib/session';
+import { useTasks } from '@/lib/tasks';
 import { Spacing, Type, useTheme } from '@/theme';
 
-// The first screen after login. The list of tasks will take its place here.
-export default withSession(function HomeScreen({ session }) {
+// The first screen after login: the tasks the account takes part in.
+export default withSession(function TasksScreen({ session }) {
   const theme = useTheme();
   const router = useRouter();
+  const { tasks, accounts, state, refresh } = useTasks();
+
   return (
-    <Screen padded={false}>
-      <View style={styles.head}>
-        <Text style={[Type.title, { color: theme.text }]}>{t('home.greeting', { name: session.account.displayName })}</Text>
-        <Text style={[Type.small, { color: theme.textSecondary }]}>@{session.account.username}</Text>
+    <Screen>
+      <Button label={t('tasks.new')} onPress={() => router.push('/task/new')} />
+      {state === 'unreachable' && <Banner kind="warning" text={t('tasks.unreachable')} />}
+      {state === 'ready' && tasks.length === 0 && <Text style={[Type.body, { color: theme.textSecondary }]}>{t('tasks.empty')}</Text>}
+      {tasks.map((task) => (
+        <TaskCard key={task.taskId} task={task} accounts={accounts} myId={session.account.id} onPress={() => router.push(`/task/${task.taskId}`)} />
+      ))}
+      <View style={styles.links}>
+        <View style={styles.link}>
+          <Button label={t('tasks.reload')} onPress={() => void refresh()} kind="text" />
+        </View>
+        <View style={styles.link}>
+          <Button label={t('home.people')} onPress={() => router.push('/people')} kind="tonal" />
+        </View>
+        <View style={styles.link}>
+          <Button label={t('home.profile')} onPress={() => router.push('/profile')} kind="tonal" />
+        </View>
       </View>
-      <ListRow title={t('home.people')} subtitle={t('home.people.sub')} onPress={() => router.push('/people')} />
-      <ListRow title={t('home.profile')} subtitle={t('home.profile.sub')} onPress={() => router.push('/profile')} />
-      <ListRow title={t('home.selfTest')} subtitle={t('home.selfTest.sub')} onPress={() => router.push('/selftest')} />
     </Screen>
   );
 });
 
 const styles = StyleSheet.create({
-  head: { padding: Spacing.four, gap: Spacing.one },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  link: { flexGrow: 1 },
 });

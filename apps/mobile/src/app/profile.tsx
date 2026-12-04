@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -11,6 +12,7 @@ import { Spacing, Type, useTheme } from '@/theme';
 
 export default withSession(function ProfileScreen({ session }) {
   const theme = useTheme();
+  const router = useRouter();
   const { logout } = useSession();
   const [busy, setBusy] = useState(false);
   const { account } = session;
@@ -34,6 +36,7 @@ export default withSession(function ProfileScreen({ session }) {
           void logout();
         }}
       />
+      <Button label={t('login.selfTest')} onPress={() => router.push('/selftest')} kind="text" />
     </Screen>
   );
 });

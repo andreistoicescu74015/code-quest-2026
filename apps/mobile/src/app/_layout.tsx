@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { t } from '@/i18n/strings';
 import { SessionProvider, useSession } from '@/lib/session';
+import { TasksProvider } from '@/lib/tasks';
 import { useTheme } from '@/theme';
 
 function Screens() {
@@ -12,7 +13,7 @@ function Screens() {
   if (session === undefined) return null;
   const loggedIn = session !== null;
 
-  return (
+  const screens = (
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: theme.surface },
@@ -20,7 +21,9 @@ function Screens() {
         contentStyle: { backgroundColor: theme.background },
       }}>
       <Stack.Protected guard={loggedIn}>
-        <Stack.Screen name="index" options={{ title: t('app.name') }} />
+        <Stack.Screen name="index" options={{ title: t('tasks.title') }} />
+        <Stack.Screen name="task/new" options={{ title: t('newTask.title') }} />
+        <Stack.Screen name="task/[id]" options={{ title: t('task.title') }} />
         <Stack.Screen name="people" options={{ title: t('people.title') }} />
         <Stack.Screen name="person/[id]" options={{ title: t('person.title') }} />
         <Stack.Screen name="profile" options={{ title: t('profile.title') }} />
@@ -31,6 +34,15 @@ function Screens() {
       </Stack.Protected>
       <Stack.Screen name="selftest" options={{ title: t('selftest.title') }} />
     </Stack>
+  );
+
+  // The tasks belong to one account. Another account that logs in starts from nothing.
+  return session ? (
+    <TasksProvider key={session.account.id} session={session}>
+      {screens}
+    </TasksProvider>
+  ) : (
+    screens
   );
 }
 

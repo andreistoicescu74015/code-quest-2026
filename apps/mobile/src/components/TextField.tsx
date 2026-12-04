@@ -12,10 +12,12 @@ type Props = {
   secret?: boolean;
   /** Names of accounts and passwords are typed as they are, without corrections. */
   plain?: boolean;
+  /** A taller field for longer text. */
+  multiline?: boolean;
   onSubmit?: () => void;
 };
 
-export function TextField({ label, value, onChangeText, help, error, secret = false, plain = false, onSubmit }: Props) {
+export function TextField({ label, value, onChangeText, help, error, secret = false, plain = false, multiline = false, onSubmit }: Props) {
   const theme = useTheme();
   return (
     <View style={styles.field}>
@@ -24,6 +26,7 @@ export function TextField({ label, value, onChangeText, help, error, secret = fa
         accessibilityLabel={label}
         autoCapitalize={plain || secret ? 'none' : 'sentences'}
         autoCorrect={!(plain || secret)}
+        multiline={multiline}
         onChangeText={onChangeText}
         onSubmitEditing={onSubmit}
         placeholderTextColor={theme.textSecondary}
@@ -31,6 +34,7 @@ export function TextField({ label, value, onChangeText, help, error, secret = fa
         style={[
           Type.body,
           styles.input,
+          multiline && styles.tall,
           { color: theme.text, backgroundColor: theme.surface, borderColor: error ? theme.error : theme.outline },
         ]}
         value={value}
@@ -43,4 +47,5 @@ export function TextField({ label, value, onChangeText, help, error, secret = fa
 const styles = StyleSheet.create({
   field: { gap: Spacing.one },
   input: { minHeight: TOUCH_TARGET, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: Spacing.four },
+  tall: { minHeight: 120, paddingVertical: Spacing.three, textAlignVertical: 'top' },
 });
