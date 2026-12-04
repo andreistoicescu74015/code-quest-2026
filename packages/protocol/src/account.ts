@@ -1,9 +1,9 @@
-// An account: its keys, its id, its signed key bundle, and the two proofs of a login.
+// An account: its keys, its id, its signed key bundle, the two proofs of a login, and the statement that closes it.
 
 import { hkdfSha256, sha256, sign, signingPublicKey, verify } from './crypto.ts';
 import type { KeyPair } from './crypto.ts';
 import { fromB64u, signingInput, toB64u, toHex, utf8 } from './encoding.ts';
-import type { Account, KeyBundle, Kind } from './schemas.ts';
+import type { Account, Closing, KeyBundle, Kind } from './schemas.ts';
 
 /** The private keys of an account. They stay on the device that made them. */
 export type AccountKeys = { signSecret: Uint8Array; boxSecret: Uint8Array };
@@ -46,14 +46,37 @@ export function isBundleValid(bundle: KeyBundle): boolean {
   }
 }
 
+function closingInput(accountId: string, closedAt: number): Uint8Array {
+  return signingInput('cq1.close', accountId, closedAt);
+}
+
+/**
+ * The statement with which a device closes its account. The device signs it before it deletes the private keys:
+ * afterwards nobody can prove that the request comes from the account.
+ */
+export function signClosing(accountId: string, closedAt: number, signSecret: Uint8Array): Closing {
+  return { account: accountId, closedAt, sig: toB64u(sign(closingInput(accountId, closedAt), signSecret)) };
+}
+
+/** Whether a closing statement is signed by this key, for the account and the time it names. */
+export function isClosingValid(closing: Closing, signPub: string): boolean {
+  try {
+    return verify(fromB64u(closing.sig), closingInput(closing.account, closing.closedAt), fromB64u(signPub));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether an account, as the server presents it, can be trusted to be what its id says:
  * the id is the fingerprint of the signing key, and that key signed everything else.
+ * That includes the mark of a closed account, which is its closing statement, so a server cannot close an account by itself.
  */
 export function isAccountValid(account: Account): boolean {
-  const { id, ...bundle } = account;
+  const { id, closed, ...bundle } = account;
   try {
-    return id === accountIdOf(fromB64u(bundle.signPub)) && isBundleValid(bundle);
+    if (id !== accountIdOf(fromB64u(bundle.signPub)) || !isBundleValid(bundle)) return false;
+    return closed === undefined || isClosingValid({ account: id, closedAt: closed.at, sig: closed.sig }, bundle.signPub);
   } catch {
     return false;
   }

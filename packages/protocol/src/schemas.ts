@@ -32,8 +32,24 @@ export const KeyBundle = z.strictObject({
   sig: bytes(64),
 });
 
-/** A key bundle with the id of the account, which is the fingerprint of signPub. */
-export const Account = KeyBundle.extend({ id: AccountId });
+/**
+ * A key bundle with the id of the account, which is the fingerprint of signPub.
+ * A closed account also carries the time and the signature of its closing statement. They are not part of
+ * the key bundle, which the account signed once, at registration.
+ */
+export const Account = KeyBundle.extend({
+  id: AccountId,
+  closed: z.strictObject({ at: Timestamp, sig: bytes(64) }).optional(),
+});
+
+/**
+ * The statement that closes an account: the signature of its signing key over its id and a time that its device chose.
+ * A device sends it before it deletes the private keys, while it can still prove who asks.
+ */
+export const Closing = z.strictObject({ account: AccountId, closedAt: Timestamp, sig: bytes(64) });
+
+/** What the server says about an account to a device that has no session for it. */
+export const AccountState = z.strictObject({ state: z.enum(['open', 'closed']) });
 
 export const RegisterRequest = z.strictObject({ bundle: KeyBundle, authKey: bytes(32) });
 export const ChallengeRequest = z.strictObject({ username: Username });
@@ -176,6 +192,8 @@ export const SocketMessage = z.discriminatedUnion('type', [
 export type Kind = z.infer<typeof Kind>;
 export type KeyBundle = z.infer<typeof KeyBundle>;
 export type Account = z.infer<typeof Account>;
+export type Closing = z.infer<typeof Closing>;
+export type AccountState = z.infer<typeof AccountState>;
 export type RegisterRequest = z.infer<typeof RegisterRequest>;
 export type ChallengeResponse = z.infer<typeof ChallengeResponse>;
 export type LoginRequest = z.infer<typeof LoginRequest>;
