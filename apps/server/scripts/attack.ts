@@ -13,8 +13,10 @@
 //   node scripts/attack.ts restore-audit           put the entry back
 //   node scripts/attack.ts add-member <username>   add an account to the stored roster of the newest group
 //   node scripts/attack.ts remove-member           put the roster back
+//   node scripts/attack.ts swap-account <username> register an account under the victim's user name and hide the real one
+//   node scripts/attack.ts restore-account         put the real account back and remove the attacker's
 
-import { eventHash, fromB64u, membersOf, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
+import { accountIdOf, eventHash, fromB64u, makeBundle, membersOf, newBoxKeyPair, newSigningKeyPair, randomBytes, sealEvent, toB64u } from '@cq/protocol';
 import type { Roster } from '@cq/protocol';
 
 import { accountById, accountByUsername, databaseKey, masterKey, openDatabase } from '../src/db.ts';
@@ -179,6 +181,51 @@ const commands: Record<string, () => void | Promise<void>> = {
     db.prepare('INSERT INTO group_member (group_id, account_id, role) VALUES (?, ?, ?)').run(group.id, added.id, 'member');
     console.log(`${added.username} is now a member of the group "${roster.name}" in the database, in version ${forged.version} of its roster.`);
     console.log('A client checks the signature of every roster it receives. This one is not signed by the leader of the group, and the client refuses it.');
+  },
+
+  'swap-account': async () => {
+    // A changed key would fail verification, so this attacker registers an account of their own, with valid keys and
+    // a bundle they signed, under the victim's user name, and hides the real account so the directory answers the
+    // search for that name with the attacker's. The victim row keeps its id, so the tasks and groups that reference
+    // it stay valid: only its user name is freed and its display name hidden, so a search for the name no longer finds it.
+    const victim = account(db, argument);
+    if (note('attack.swap')) throw new Error('An account is already swapped. Run restore-account first.');
+    const signing = newSigningKeyPair();
+    const box = await newBoxKeyPair();
+    const bundle = makeBundle({ username: victim.username, displayName: victim.display_name, kind: victim.kind }, signing, box, Date.now());
+    const attackerId = accountIdOf(signing.publicKey);
+    keep('attack.swap', JSON.stringify({ attackerId, victimId: victim.id, username: victim.username, displayName: victim.display_name }));
+    db.prepare('UPDATE account SET username = ?, display_name = ? WHERE id = ?').run(`cq.swapped.${victim.id}`, '(hidden by swap-account)', victim.id);
+    db.prepare(
+      `INSERT INTO account (id, username, display_name, kind, sign_pub, box_pub, keys_created_at, keys_sig, auth_salt, auth_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      attackerId,
+      victim.username,
+      victim.display_name,
+      victim.kind,
+      Buffer.from(fromB64u(bundle.signPub)),
+      Buffer.from(fromB64u(bundle.boxPub)),
+      bundle.createdAt,
+      Buffer.from(fromB64u(bundle.sig)),
+      randomBytes(16),
+      randomBytes(32),
+      Date.now(),
+    );
+    console.log(`The user name "${victim.username}" now points to the attacker's account, id ${attackerId.slice(0, 8)}.`);
+    console.log('Its key bundle is signed by the attacker\'s own key and verifies against its id, so a client accepts the keys.');
+    console.log('A client that had seen the real account under this name warns that the name now points to another account, shows both fingerprints, and will not hand a task to it.');
+  },
+
+  'restore-account': () => {
+    const saved = note('attack.swap');
+    if (!saved) throw new Error('No account was swapped.');
+    const { attackerId, victimId, username, displayName } = JSON.parse(saved) as { attackerId: string; victimId: string; username: string; displayName: string };
+    // The attacker's account goes first, so the user name is free for the real account to take back.
+    db.prepare('DELETE FROM account WHERE id = ?').run(attackerId);
+    db.prepare('UPDATE account SET username = ?, display_name = ? WHERE id = ?').run(username, displayName, victimId);
+    drop('attack.swap');
+    console.log(`The user name "${username}" belongs to the real account again, and the attacker's account is gone.`);
   },
 
   'remove-member': () => {
