@@ -109,6 +109,8 @@ export function recordRequests(app: FastifyInstance, db: Db, key: Buffer): void 
   // What has to be read from a recorded request while it arrives: the account of its session, because a logout
   // closes the session, and its address, because a socket no longer knows it once the client has hung up.
   const arrivals = new WeakMap<FastifyRequest, { action: string; accountId: string | null; ip: string }>();
+  // A caller over the limit is recorded at its first refusal in a minute. The refusals after it cost the server nothing else, and would grow the log without bound.
+  const limitedAt = new Map<string, number>();
 
   app.addHook('onRequest', async (request) => {
     const action = ACTIONS[`${request.method} ${request.routeOptions.url}`];
@@ -128,6 +130,12 @@ export function recordRequests(app: FastifyInstance, db: Db, key: Buffer): void 
     // A task route answers 201 for an event it stored and 200 for one it already held.
     else if (reply.statusCode === 200 && action.startsWith('task.')) outcome = 'repeated';
 
+    if (outcome === 'rate_limited') {
+      const caller = `${ip} ${action}`;
+      if (Date.now() - (limitedAt.get(caller) ?? 0) < 60_000) return;
+      if (limitedAt.size >= 10_000) limitedAt.clear();
+      limitedAt.set(caller, Date.now());
+    }
     const target = targetOf(db, action, request);
     // A login comes without a session and opens one: the account that acted is the one that logged in.
     record(db, key, { account_id: action === 'auth.login' ? (outcome === 'ok' ? target : null) : accountId, action, target, outcome, ip });

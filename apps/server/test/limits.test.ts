@@ -96,3 +96,47 @@ test('on the other routes a session has a count of its own, and a request withou
     await server.close();
   }
 });
+
+test('a caller over the limit adds one entry to the audit log in a minute, however many requests it sends', async () => {
+  const server = await startTestServer({ limits: { auth: 3, other: 300, windowMs: 60_000 } });
+  try {
+    for (let i = 0; i < 3; i++) await server.app.inject({ method: 'POST', url: '/v1/auth/challenge', payload: { username: 'ana' } });
+    for (let i = 0; i < 100; i++) assert.equal((await server.app.inject({ method: 'POST', url: '/v1/auth/register', payload: {} })).statusCode, 429);
+    // Each refusal is cheap for the server. An entry for each would let a caller without an account grow the log without end.
+    assert.equal(auditEntries(server.db).filter((entry) => entry.outcome === 'rate_limited').length, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('the sessions of one account share one count', async () => {
+  const server = await startTestServer({ limits: { auth: 60, other: 2, windowMs: 60_000 } });
+  try {
+    const ana = await register(server.app, 'ana');
+    // Two more sessions of the same account. A count for each token would give the account a new allowance with every login.
+    const tokens = [ana.token, (await login(server.app, ana)).json().token as string, (await login(server.app, ana)).json().token as string];
+    const statuses = [];
+    for (const token of tokens) statuses.push((await server.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) })).statusCode);
+    assert.deepEqual(statuses, [200, 200, 429]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a page of another site cannot spend the count of an address', async () => {
+  const server = await startTestServer({ limits: { auth: 3, other: 300, windowMs: 60_000 }, webOrigins: ['https://app.example'] });
+  try {
+    // A browser sends such a request for any page that asks: a POST with a text body needs no permission from the server.
+    for (let i = 0; i < 10; i++) {
+      const crossSite = await server.app.inject({ method: 'POST', url: '/v1/auth/challenge', headers: { origin: 'https://evil.example', 'content-type': 'text/plain' }, payload: 'x' });
+      assert.equal(crossSite.statusCode, 403);
+      assert.equal(crossSite.json().error.code, 'origin_not_allowed');
+    }
+    // The address was not counted, so the client of the user behind it is served, and nothing reached the audit log.
+    const own = await server.app.inject({ method: 'POST', url: '/v1/auth/challenge', headers: { origin: 'https://app.example' }, payload: { username: 'ana' } });
+    assert.equal(own.statusCode, 200);
+    assert.equal(auditEntries(server.db).length, 0);
+  } finally {
+    await server.close();
+  }
+});

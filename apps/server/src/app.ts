@@ -68,7 +68,8 @@ function sessionIn(message: string): Buffer | undefined {
 function countedFor(db: Db, request: FastifyRequest): string {
   if (AUTH_ROUTES.has(request.routeOptions.url ?? '')) return `auth ${request.ip}`;
   const authorization = request.headers.authorization ?? '';
-  if (accountOfBearer(db, authorization, Date.now())) return `session ${tokenHash(authorization.slice('Bearer '.length)).toString('base64url')}`;
+  const account = accountOfBearer(db, authorization, Date.now());
+  if (account) return `account ${account.id}`;
   return `address ${request.ip}`;
 }
 
@@ -95,6 +96,17 @@ export async function buildApp(db: Db, auditKey: Buffer, options: AppOptions = {
   // validate what comes in, shape what goes out and produce the API documentation.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  // CORS does not stop a browser from sending a request: a page of any site can POST a text/plain body, or ask to open a WebSocket,
+  // and the browser names the page in the Origin header. Such a request is refused before it is counted or recorded, so that a page
+  // the user opens cannot spend the count of the user's address. The server's own origin is what React Native on Android sends.
+  const fromKnownOrigin = async (request: FastifyRequest): Promise<void> => {
+    const { origin } = request.headers;
+    if (origin === undefined || origin === `${tls ? 'https' : 'http'}://${request.headers.host}` || webOrigins.includes(origin)) return;
+    request.log.warn(`Refused a request from the origin ${origin}. To allow it, add it to CQ_WEB_ORIGINS.`);
+    throw new ApiError(403, 'origin_not_allowed', 'A page from this origin may not use this server.');
+  };
+  app.addHook('onRequest', fromKnownOrigin);
 
   // The audit log is set up before anything that can refuse a request, so that it records those refusals too.
   recordRequests(app, db, auditKey);
@@ -149,16 +161,9 @@ export async function buildApp(db: Db, auditKey: Buffer, options: AppOptions = {
   // CORS does not cover a WebSocket: a page of any site can ask a browser to open one, and the browser names the page
   // in the Origin header. The channel opens for the origins of the browser client, for the server's own origin, which is
   // what React Native on Android sends, made from the address it connects to, and for a client that is not a browser and sends none.
-  const fromKnownOrigin = async (request: FastifyRequest): Promise<void> => {
-    const { origin } = request.headers;
-    if (origin === undefined || origin === `${tls ? 'https' : 'http'}://${request.headers.host}` || webOrigins.includes(origin)) return;
-    request.log.warn(`Refused a WebSocket from the origin ${origin}. To allow it, add it to CQ_WEB_ORIGINS.`);
-    throw new ApiError(403, 'origin_not_allowed', 'A page from this origin may not open the real-time channel.');
-  };
-
   // The real-time channel. A socket presents its session in its first message and from then on
   // only listens: the hub tells it when its account has something new to synchronize.
-  app.get('/v1/ws', { websocket: true, schema: { hide: true }, onRequest: fromKnownOrigin }, (socket) => {
+  app.get('/v1/ws', { websocket: true, schema: { hide: true } }, (socket) => {
     let session: { accountId: string; hash: Buffer } | undefined;
     let answered = true;
 
