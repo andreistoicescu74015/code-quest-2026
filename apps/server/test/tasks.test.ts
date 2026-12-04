@@ -170,3 +170,26 @@ test('the wrapped keys have to be exactly for the signed recipients', async () =
     await server.close();
   }
 });
+
+test('the routes that take an event accept a larger body than the others, and no route accepts any size', async () => {
+  const server = await startTestServer();
+  try {
+    const ana = await register(server.app, 'ana');
+    const task = await newTaskRequest(ana, 'Un task');
+    const post = (url: string, bytes: number) =>
+      server.app.inject({ method: 'POST', url, headers: { ...bearer(ana.token), 'content-type': 'application/json' }, payload: JSON.stringify({ ...task.payload, filler: 'x'.repeat(bytes) }) });
+
+    // An event that gives its task to 50 accounts, each with its wrapped key, is about 140 KB long.
+    // A body of that size is read, and refused here only for the field that no request has.
+    const large = await post('/v1/tasks', 150_000);
+    assert.equal(large.statusCode, 422);
+    assert.equal(large.json().error.code, 'invalid_input');
+    // Above its limit, the same route does not read the body at all.
+    assert.equal((await post('/v1/tasks', 200_000)).statusCode, 413);
+    assert.equal((await post(`/v1/tasks/${task.taskId}/events`, 200_000)).statusCode, 413);
+    // A route that takes no event keeps the small limit.
+    assert.equal((await post('/v1/auth/login', 100_000)).statusCode, 413);
+  } finally {
+    await server.close();
+  }
+});

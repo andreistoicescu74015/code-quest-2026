@@ -24,6 +24,7 @@ import { taskRoutes } from './routes/tasks.ts';
 /** The browser client is served by the Expo development server on the laptop. */
 const WEB_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:8081'];
 
+/** The limit for every route but the two that take an event, which set their own in routes/tasks.ts. */
 const BODY_LIMIT = 64 * 1024;
 const PING_EVERY_MS = 25_000;
 const AUTHENTICATE_WITHIN_MS = 5_000;

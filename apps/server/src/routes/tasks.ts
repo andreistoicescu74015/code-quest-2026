@@ -28,6 +28,13 @@ import { toAccount } from './auth.ts';
 
 const bytes = (value: string): Buffer => Buffer.from(fromB64u(value));
 
+/**
+ * The two routes that take an event accept a larger body than the others. The largest request a client has a
+ * reason to send is an event with the longest allowed body, about 60 KB, that gives its task to 50 accounts,
+ * each with a wrapped key of about 1.6 KB: about 140 KB in all.
+ */
+const EVENT_BODY_LIMIT = 192 * 1024;
+
 const REFUSALS = {
   task_exists: [409, 'Another task already has this id.'],
   not_found: [404, 'There is no task with this id.'],
@@ -93,7 +100,7 @@ export function taskRoutes(app: FastifyInstance, db: Db, hub: Hub): void {
 
   routes.post(
     '/v1/tasks',
-    { schema: { tags: ['tasks'], summary: 'Create a task from its first event', body: AppendRequest, response: appendAnswers } },
+    { bodyLimit: EVENT_BODY_LIMIT, schema: { tags: ['tasks'], summary: 'Create a task from its first event', body: AppendRequest, response: appendAnswers } },
     async (request, reply) => {
       const account = accountOfRequest(db, request.headers.authorization, Date.now());
       if (request.body.event.seq !== 0) throw new ApiError(422, 'invalid_input', 'A task is created by its event 0.');
@@ -104,6 +111,7 @@ export function taskRoutes(app: FastifyInstance, db: Db, hub: Hub): void {
   routes.post(
     '/v1/tasks/:id/events',
     {
+      bodyLimit: EVENT_BODY_LIMIT,
       schema: {
         tags: ['tasks'],
         summary: 'Append an event to a task, with the wrapped keys it brings',
