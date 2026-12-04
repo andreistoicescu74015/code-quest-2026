@@ -13,6 +13,7 @@ import { t } from '@/i18n/strings';
 import type { StringKey } from '@/i18n/strings';
 import { apiUrl, socketUrl } from '@/lib/config';
 import { forgetDevice } from '@/lib/device';
+import { formatTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { getSecret, setSecret } from '@/platform/keystore';
 import { Radius, Spacing, Type, useTheme } from '@/theme';
@@ -48,7 +49,7 @@ async function storageRows(): Promise<Row[]> {
   const value = `${toB64u(randomBytes(16))}.${Date.now()}`;
   await setSecret(KEPT_VALUE, value);
   const same = (await getSecret(KEPT_VALUE)) === value;
-  const keptAt = kept ? new Date(Number(kept.split('.')[1])).toLocaleTimeString() : '';
+  const keptAt = kept ? formatTime(Number(kept.split('.')[1])) : '';
   return [
     {
       label: t('selftest.storage.roundTrip'),

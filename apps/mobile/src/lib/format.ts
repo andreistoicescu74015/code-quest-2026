@@ -1,10 +1,14 @@
-// Dates as the interface shows and reads them: day.month.year hour:minute, in the time of the device.
+// Dates as the interface shows and reads them: day, month, year, then hour:minute, as in
+// "12 Dec 2026, 17:00", in the time of the device. The names of the months are written here,
+// so the phone and the browser show the same text whatever language the device is set to.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const two = (value: number): string => String(value).padStart(2, '0');
 
 export function formatDateTime(time: number): string {
   const date = new Date(time);
-  return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}, ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 /** A time for a place with little room: hour and minute for something of today, the whole date and time otherwise. */
@@ -14,13 +18,15 @@ export function formatTime(time: number): string {
   return `${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-/** Reads "12.12.2026 17:00". Returns null for anything that is not a real date in that form. */
+/** Reads "12 Dec 2026, 17:00", with or without the comma. Returns null for anything that is not a real date in that form. */
 export function parseDateTime(text: string): number | null {
-  const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2})$/.exec(text.trim());
+  const parts = /^(\d{1,2})\s+([a-z]{3})\s+(\d{4}),?\s+(\d{1,2}):(\d{2})$/i.exec(text.trim());
   if (!parts) return null;
-  const [day, month, year, hour, minute] = parts.slice(1).map(Number);
-  const date = new Date(year, month - 1, day, hour, minute);
-  const real = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day && date.getHours() === hour && date.getMinutes() === minute;
+  const month = MONTHS.findIndex((name) => name.toLowerCase() === parts[2].toLowerCase());
+  if (month < 0) return null;
+  const [day, year, hour, minute] = [parts[1], parts[3], parts[4], parts[5]].map(Number);
+  const date = new Date(year, month, day, hour, minute);
+  const real = date.getFullYear() === year && date.getMonth() === month && date.getDate() === day && date.getHours() === hour && date.getMinutes() === minute;
   return real ? date.getTime() : null;
 }
 
