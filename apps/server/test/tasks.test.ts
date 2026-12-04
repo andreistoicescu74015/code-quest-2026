@@ -45,7 +45,8 @@ test('a task is created, and its creator alone gets it back and can read it', as
 test('the server holds no readable part of a task', async () => {
   const server = await startTestServer();
   try {
-    const ana = await register(server.app, 'ana');
+    // The names are long on purpose: a short one could turn up by chance among random bytes.
+    const ana = await register(server.app, 'username-marker-67890', 'DISPLAY-MARKER-67890');
     const task = await newTaskRequest(ana, 'TITLE-MARKER-67890', 'DESCRIPTION-MARKER-67890');
     await server.app.inject({ method: 'POST', url: '/v1/tasks', headers: bearer(ana.token), payload: task.payload });
 
@@ -59,8 +60,9 @@ test('the server holds no readable part of a task', async () => {
     // And the file on disk is encrypted as a whole.
     server.db.pragma('wal_checkpoint(TRUNCATE)');
     const file = readFileSync(join(server.dataDir, 'server.db'));
+    // Not even the directory data, which the server itself can read, is readable in the file.
     assert.equal(file.includes('MARKER'), false);
-    assert.equal(file.includes('ana'), false);
+    assert.equal(file.includes('username-marker'), false);
   } finally {
     await server.close();
   }
