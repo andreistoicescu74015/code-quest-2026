@@ -141,6 +141,8 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
   const seen = useRef<number | null>(null);
   // The inbox as it is stored. A synchronization reads it here, because it can run long after the render that started it.
   const notices = useRef<Notice[]>([]);
+  // False once the account has logged out. A synchronization can still be verifying signatures at that moment.
+  const open = useRef(true);
 
   /** Stores a value for this account. A write that fails loses nothing of this run: the value is still in memory. */
   const keep = (name: string, value: unknown) => void writeStored(me.id, name, value).catch(() => undefined);
@@ -154,10 +156,11 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
 
   /** Puts new notices at the top of the inbox, shows the newest over the screens and raises one system notification for all of them. */
   const announce = (raised: Raised[], names: Record<string, Account>) => {
-    const fresh = raised
-      .sort((a, b) => b.changeId - a.changeId)
-      .map(({ notice }) => notice)
-      .filter((notice) => !notices.current.some((held) => held.id === notice.id));
+    // An event raises one notice, also when an answer of the server brings it twice.
+    const fresh: Notice[] = [];
+    for (const { notice } of raised.sort((a, b) => b.changeId - a.changeId)) {
+      if (![...notices.current, ...fresh].some((held) => held.id === notice.id)) fresh.push(notice);
+    }
     if (fresh.length === 0) return;
     putInbox([...fresh, ...notices.current].slice(0, MOST_NOTICES));
     setBanner(fresh[0]);
@@ -199,6 +202,9 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
         }
       }
 
+      // The account left while this ran: nothing is kept, shown or stored for it any more.
+      if (!open.current) return [];
+
       // Nothing is kept before the whole answer is merged: after a failure, the next synchronization asks for the same events again.
       known.current = nowKnown;
       states.current = nowStates;
@@ -239,6 +245,8 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
     inTurn(() => {
       cursor.current = 0;
       states.current = new Map();
+      // The keys are unwrapped again as well: one that came with a forged wrap would keep its task unreadable.
+      taskKeys.current = new Map();
       return synchronize();
     });
 
@@ -261,9 +269,11 @@ export function TasksProvider({ session, children }: { session: OpenSession; chi
       void refresh().catch(() => undefined);
       close = openChannel(session.token, () => void refresh().catch(() => undefined), setLive);
     };
+    open.current = true;
     void start();
     return () => {
       current = false;
+      open.current = false;
       close?.();
     };
     // Runs once for this account: the provider is created again when another account logs in.
