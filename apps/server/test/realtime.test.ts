@@ -16,11 +16,11 @@ const auth = (token: string): string => JSON.stringify({ type: 'auth', token });
 /** A socket as a test sees it: every message the server sent on it, and the code it was closed with. */
 type Client = { socket: WebSocket; messages: unknown[]; closed: Promise<number> };
 
-/** Opens a socket and, when one is given, sends its first message. */
-async function connect(app: FastifyInstance, first?: string): Promise<Client> {
+/** Opens a socket, with the headers of its handshake when some are given, and sends its first message when there is one. */
+async function connect(app: FastifyInstance, first?: string, headers = {}): Promise<Client> {
   // injectWS never answers on an application that is not ready.
   await app.ready();
-  const socket = await app.injectWS('/v1/ws');
+  const socket = await app.injectWS('/v1/ws', { headers });
   const messages: unknown[] = [];
   socket.on('message', (data) => messages.push(JSON.parse(data.toString())));
   const closed = new Promise<number>((resolve) => socket.once('close', resolve));
@@ -60,6 +60,34 @@ test('a socket that presents the token of an open session is answered with ready
     const anas = await connect(server.app, auth(ana.token));
     assert.deepEqual(await received(anas), [READY]);
     assert.equal(await closeCode(anas), undefined);
+  } finally {
+    await stop(server);
+  }
+});
+
+test('the channel opens without an Origin, from the origin of the server and from a listed web origin, and from no other', async () => {
+  const server = await startTestServer({ webOrigins: ['http://localhost:8090'] });
+  try {
+    const ana = await register(server.app, 'ana');
+    // The address that the client connected to, as its Host header gives it.
+    const host = 'server.example:3000';
+
+    // A client that is not a browser, React Native on Android, and the browser client.
+    for (const headers of [{ host }, { host, origin: `http://${host}` }, { host, origin: 'http://localhost:8090' }]) {
+      const client = await connect(server.app, auth(ana.token), headers);
+      assert.deepEqual(await received(client), [READY], JSON.stringify(headers));
+    }
+
+    // A page of another site, the default web origin, which this server was not given, and the server's own name under the scheme it does not speak.
+    for (const origin of ['http://evil.example', 'http://localhost:8081', `https://${host}`]) {
+      await assert.rejects(connect(server.app, auth(ana.token), { host, origin }), { message: 'Unexpected server response: 403' }, origin);
+    }
+
+    // The answers to CORS requests follow the same list.
+    const allowed = async (origin: string) => (await server.app.inject({ method: 'GET', url: '/health', headers: { origin } })).headers['access-control-allow-origin'];
+    assert.equal(await allowed('http://localhost:8090'), 'http://localhost:8090');
+    assert.equal(await allowed('http://localhost:8081'), undefined);
+    assert.equal(await allowed('http://evil.example'), undefined);
   } finally {
     await stop(server);
   }

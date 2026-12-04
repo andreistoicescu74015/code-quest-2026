@@ -1,10 +1,17 @@
 // Starts the server: asks for the passphrase, opens the encrypted database, listens.
 
+import { readFileSync } from 'node:fs';
+
 import { buildApp } from './app.ts';
 import { auditKey, databaseKey, masterKey, openDatabase } from './db.ts';
 
-const port = Number(process.env.CQ_PORT ?? 3000);
+// The certificate chain and its private key, as PEM files. With both the server speaks HTTPS, with neither plain HTTP.
+const certFile = process.env.CQ_TLS_CERT;
+const keyFile = process.env.CQ_TLS_KEY;
+const port = Number(process.env.CQ_PORT ?? (certFile ? 3443 : 3000));
 const dataDir = process.env.CQ_DATA_DIR ?? 'data';
+// The origins that the browser client is served from, separated by commas. Unset, the server uses the list in app.ts.
+const webOrigins = process.env.CQ_WEB_ORIGINS?.split(',').map((origin) => origin.trim()).filter(Boolean);
 
 /** Reads a line from the terminal without showing it. */
 function askHidden(question: string): Promise<string> {
@@ -40,12 +47,16 @@ async function readPassphrase(): Promise<string> {
 }
 
 try {
+  // One setting without the other is a mistake in the configuration, and a server that was meant to speak TLS must not come up without it.
+  if (!certFile !== !keyFile) throw new Error('CQ_TLS_CERT and CQ_TLS_KEY go together: set both to serve HTTPS, or neither to serve plain HTTP.');
+  const tls = certFile && keyFile ? { cert: readFileSync(certFile), key: readFileSync(keyFile) } : undefined;
+
   const passphrase = await readPassphrase();
   if (passphrase.length < 12) throw new Error('The database passphrase needs at least 12 characters.');
 
   const master = masterKey(dataDir, passphrase);
   const db = openDatabase(dataDir, databaseKey(master));
-  const app = await buildApp(db, auditKey(master));
+  const app = await buildApp(db, auditKey(master), { log: true, tls, webOrigins });
 
   const stop = async (): Promise<void> => {
     await app.close();
@@ -56,8 +67,9 @@ try {
   process.on('SIGTERM', stop);
 
   await app.listen({ host: '0.0.0.0', port });
+  console.log(tls ? `Listening on https://0.0.0.0:${port}, with TLS 1.3 and nothing below it.` : `Listening on http://0.0.0.0:${port}, without TLS.`);
 } catch (error) {
-  // A wrong passphrase or a busy port ends here, with one line instead of a stack trace.
+  // A wrong passphrase, a busy port or a certificate file that cannot be read ends here, with one line instead of a stack trace.
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }

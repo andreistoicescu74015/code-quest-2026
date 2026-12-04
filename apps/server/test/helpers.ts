@@ -24,16 +24,17 @@ import type { KeyPair, Role, SignedRoster } from '@cq/protocol';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApp } from '../src/app.ts';
+import type { AppOptions } from '../src/app.ts';
 import { auditKey, databaseKey, masterKey, openDatabase } from '../src/db.ts';
 import type { Db } from '../src/db.ts';
 
 export type TestServer = { app: FastifyInstance; db: Db; auditKey: Buffer; dataDir: string; close: () => Promise<void> };
 
-export async function startTestServer(): Promise<TestServer> {
+export async function startTestServer(options: Omit<AppOptions, 'log'> = {}): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'cq-server-'));
   const master = masterKey(dataDir, 'a passphrase for the tests');
   const db = openDatabase(dataDir, databaseKey(master));
-  const app = await buildApp(db, auditKey(master), { log: false });
+  const app = await buildApp(db, auditKey(master), { ...options, log: false });
   const close = async (): Promise<void> => {
     await app.close();
     db.close();

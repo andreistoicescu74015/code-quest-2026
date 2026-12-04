@@ -4,15 +4,16 @@ import { SocketAuth } from '@cq/protocol';
 import type { SocketMessage } from '@cq/protocol';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 
 import { recordRequests } from './audit.ts';
-import { Challenges, tokenHash } from './auth.ts';
+import { accountOfBearer, Challenges, tokenHash } from './auth.ts';
 import { accountOfSession } from './db.ts';
 import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
@@ -22,8 +23,20 @@ import { authRoutes } from './routes/auth.ts';
 import { groupRoutes } from './routes/groups.ts';
 import { taskRoutes } from './routes/tasks.ts';
 
-/** The browser client is served by the Expo development server on the laptop. */
+/** Where the browser client comes from unless the server is told otherwise: the Expo development server on the laptop. */
 const WEB_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:8081'];
+
+/**
+ * The routes that a caller without a session can make expensive: a registration and a login each end in one scrypt computation,
+ * and a challenge is what a login starts from. The three are counted together, for the address they come from.
+ */
+const AUTH_ROUTES = new Set(['/v1/auth/register', '/v1/auth/challenge', '/v1/auth/login']);
+/**
+ * The requests that one caller may send in one window: to the three routes above together, and to all the others together.
+ * The first number holds scrypt back, not password guessing, which the signature of the device already stops. It leaves room
+ * for the accounts of a demo that register and log in from behind one address.
+ */
+const LIMITS = { auth: 60, other: 300, windowMs: 60_000 };
 
 /** The limit for every route but the two that take an event, which set their own in routes/tasks.ts. */
 const BODY_LIMIT = 64 * 1024;
@@ -48,8 +61,35 @@ function sessionIn(message: string): Buffer | undefined {
   }
 }
 
-export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean } = { log: true }): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.log, bodyLimit: BODY_LIMIT });
+/**
+ * Whose count a request adds to. The token of an open session has a count of its own, so the accounts behind one address
+ * do not use up each other's. A token that opens no session is counted for its address: a count for each made-up token would be no limit.
+ */
+function countedFor(db: Db, request: FastifyRequest): string {
+  if (AUTH_ROUTES.has(request.routeOptions.url ?? '')) return `auth ${request.ip}`;
+  const authorization = request.headers.authorization ?? '';
+  if (accountOfBearer(db, authorization, Date.now())) return `session ${tokenHash(authorization.slice('Bearer '.length)).toString('base64url')}`;
+  return `address ${request.ip}`;
+}
+
+export type AppOptions = {
+  log: boolean;
+  /** The certificate chain and its private key, as PEM. With them the server speaks HTTPS and WSS, without them plain HTTP. */
+  tls?: { cert: Buffer; key: Buffer };
+  /** The limits on requests. A test sets them to count a few requests in a short window. */
+  limits?: typeof LIMITS;
+  /** The origins that the browser client is served from. The same list decides the CORS answers and who may open the real-time channel. */
+  webOrigins?: string[];
+};
+
+export async function buildApp(db: Db, auditKey: Buffer, options: AppOptions = { log: true }): Promise<FastifyInstance> {
+  const { tls, limits = LIMITS, webOrigins = WEB_ORIGINS } = options;
+  const app = Fastify({
+    logger: options.log,
+    bodyLimit: BODY_LIMIT,
+    // The WebSocket is an upgrade of a request to this same listener, so the lowest version holds for both.
+    ...(tls && { https: { ...tls, minVersion: 'TLSv1.3' as const } }),
+  });
 
   // Every route declares the schema of its request and of its answers. The same schemas
   // validate what comes in, shape what goes out and produce the API documentation.
@@ -59,14 +99,19 @@ export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean
   // The audit log is set up before anything that can refuse a request, so that it records those refusals too.
   recordRequests(app, db, auditKey);
 
-  // Until the server has a certificate it speaks plain HTTP inside the hotspot network,
-  // so the two headers that tell a browser to insist on HTTPS are left out.
-  await app.register(helmet, {
-    hsts: false,
-    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
-  });
+  // Two headers tell a browser to insist on HTTPS: Strict-Transport-Security, and the directive upgrade-insecure-requests
+  // of Content-Security-Policy. They go out over TLS. Over plain HTTP, which the tests and a development machine use, they are left out.
+  await app.register(helmet, tls ? {} : { hsts: false, contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } });
   // The plugin lets a browser send GET, HEAD and POST unless it is told more. A roster is replaced with a PUT.
-  await app.register(cors, { origin: WEB_ORIGINS, methods: ['GET', 'HEAD', 'POST', 'PUT'] });
+  await app.register(cors, { origin: webOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT'] });
+  // The limit applies to every route declared from here on. A request over it is refused with an ApiError,
+  // so it leaves through the error handler below, in the shape of every refusal, and reaches the audit log.
+  await app.register(rateLimit, {
+    timeWindow: limits.windowMs,
+    keyGenerator: (request) => countedFor(db, request),
+    max: (_request, key) => (key.startsWith('auth ') ? limits.auth : limits.other),
+    errorResponseBuilder: () => new ApiError(429, 'rate_limited', 'Too many requests. Try again after the time in the Retry-After header.'),
+  });
   await app.register(websocket, { options: { maxPayload: SOCKET_MESSAGE_LIMIT } });
   await app.register(swagger, {
     openapi: { info: { title: 'Code Quest 2026 API', version: '0.1.0' } },
@@ -85,7 +130,8 @@ export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean
   });
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'not_found', message: 'There is no such route.' } }));
 
-  app.get('/health', { schema: { hide: true } }, async (_request, reply) => {
+  // The self-test of a client and the checks of a running server poll this route, so it is left out of the limit on requests.
+  app.get('/health', { schema: { hide: true }, config: { rateLimit: false } }, async (_request, reply) => {
     try {
       db.prepare('SELECT 1').get();
     } catch {
@@ -100,9 +146,19 @@ export async function buildApp(db: Db, auditKey: Buffer, options: { log: boolean
   groupRoutes(app, db);
   taskRoutes(app, db, hub);
 
+  // CORS does not cover a WebSocket: a page of any site can ask a browser to open one, and the browser names the page
+  // in the Origin header. The channel opens for the origins of the browser client, for the server's own origin, which is
+  // what React Native on Android sends, made from the address it connects to, and for a client that is not a browser and sends none.
+  const fromKnownOrigin = async (request: FastifyRequest): Promise<void> => {
+    const { origin } = request.headers;
+    if (origin === undefined || origin === `${tls ? 'https' : 'http'}://${request.headers.host}` || webOrigins.includes(origin)) return;
+    request.log.warn(`Refused a WebSocket from the origin ${origin}. To allow it, add it to CQ_WEB_ORIGINS.`);
+    throw new ApiError(403, 'origin_not_allowed', 'A page from this origin may not open the real-time channel.');
+  };
+
   // The real-time channel. A socket presents its session in its first message and from then on
   // only listens: the hub tells it when its account has something new to synchronize.
-  app.get('/v1/ws', { websocket: true, schema: { hide: true } }, (socket) => {
+  app.get('/v1/ws', { websocket: true, schema: { hide: true }, onRequest: fromKnownOrigin }, (socket) => {
     let session: { accountId: string; hash: Buffer } | undefined;
     let answered = true;
 
